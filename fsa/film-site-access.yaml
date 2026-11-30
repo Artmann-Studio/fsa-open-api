@@ -325,8 +325,10 @@ paths:
       description: |
         Only `lifecycleStatus: terminated` can be set, and only on your own user account.
         The user account is kept, not deleted: it can't sign in or get a new password again,
-        and every session of it ends. Another person's user account and an unknown id both
-        answer 403.
+        and every session of it ends. Its email address can sign up again, as a new user
+        account. Another person's user account and an unknown id both answer 403. The user
+        account that administers an organization can't be ended until the administration is
+        handed over (ADR 0012 in fsa-backend).
       requestBody:
         required: true
         content:
@@ -350,6 +352,12 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           description: '`notAllowed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: '`lastOrganizationAdministrator`.'
           content:
             application/json:
               schema:
