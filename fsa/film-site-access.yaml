@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -87,8 +87,15 @@ paths:
         and a customer, and sends a six-digit code to the email address. The person verifies
         the address and chooses a password with `POST /customer/{id}/emailVerification`.
         The username is the email address. An organization's number is checked with
-        Bolagsverket, and the registered name is used.
-      security: []
+        Bolagsverket, and the registered name is used (not in development and test).
+
+        **Signed in**, an organization is signed up with the person as its contact person,
+        using their own user account: leave `contactPerson` out. No code is sent and the
+        customer is `pending` at once. Not signed in, a contact person whose email address
+        already has a user account gets `409 contactPersonHasUserAccount`: sign in first.
+      security:
+        - {}
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -105,7 +112,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: '`contactMediumInUse` or `organizationInUse`: already signed up.'
+          description: '`contactMediumInUse` or `organizationInUse`: already signed up. `contactPersonHasUserAccount`: sign in first.'
           content:
             application/json:
               schema:
@@ -1063,7 +1070,7 @@ components:
 
     SignUpRequest:
       type: object
-      required: [partyType, name, contactMedium, privacyNoticeVersion]
+      required: [partyType, name, privacyNoticeVersion]
       properties:
         partyType:
           type: string
@@ -1086,8 +1093,9 @@ components:
         contactMedium:
           type: array
           description: |
-            Exactly one email address and at most one mobile number. An organization also
-            gives its postal address.
+            An individual: exactly one email address and at most one mobile number. An
+            organization: at most one each of email address, mobile number and postal address,
+            all optional; a postal address that is given must be complete.
           items:
             $ref: '#/components/schemas/ContactMedium'
         privacyNoticeVersion:
@@ -1096,7 +1104,9 @@ components:
         contactPerson:
           type: object
           nullable: true
-          description: Only for an organization, and then required. Signs in with their own email address.
+          description: |
+            Only for an organization. Required when not signed in; signs in with their own email
+            address. Signed in, leave it out: the signed-in person is the contact person.
           required: [name, contactMedium]
           properties:
             name:
