@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.8.0
+  version: 0.8.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1128,13 +1128,22 @@ components:
           type: array
           description: |
             An individual: exactly one email address and at most one mobile number. An
-            organization: at most one each of email address, mobile number and postal address,
-            all optional; a postal address that is given must be complete.
+            organization: at most one postal address, optional and complete when given; no
+            email address or mobile number, which the contact person has (ADR 0004, changed
+            2026-11-30).
           items:
             $ref: '#/components/schemas/ContactMedium'
         privacyNoticeVersion:
           type: string
           description: The version of the privacy notice the person accepted.
+        countryOfJurisdiction:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          example: SE
+          description: |
+            Required when `partyType` is `organization`, refused for an individual: the country
+            whose law the organization is registered under, as an ISO 3166-1 alpha-2 code. Only
+            `SE` until foreign organizations can sign up (ADR 0004, changed 2026-11-30).
         dateOfBirth:
           type: string
           format: date
