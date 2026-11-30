@@ -1631,6 +1631,14 @@ components:
               type: string
             organizationNumber:
               type: string
+            countryOfJurisdiction:
+              type: string
+              pattern: '^[A-Z]{2}$'
+              example: SE
+              description: |
+                The country whose law the organization is registered under, as an ISO 3166-1
+                alpha-2 code. Absent for an individual and for an organization signed up before
+                2026-11-30.
             '@referredType':
               type: string
               enum: [Organization, Individual]
