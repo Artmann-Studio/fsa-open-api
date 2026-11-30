@@ -1317,10 +1317,13 @@ components:
 
     SignInResponse:
       type: object
-      required: [accessToken, authenticationContext, expiresAtUtc]
+      required: [accessToken, authenticationContext, expiresAtUtc, userAccountId]
       properties:
         accessToken:
           type: string
+        userAccountId:
+          type: string
+          description: The signed-in user account, for example to end it (UC-FSA-1f).
         authenticationContext:
           $ref: '#/components/schemas/AuthenticationContext'
         expiresAtUtc:
