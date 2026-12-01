@@ -45,6 +45,8 @@ tags:
       and add a customer, the CRM customer id and setup (UC-FSA-33b). Adding and ending
       services by staff has no use case yet. A customer's own change to its services is a
       service order (UC-FSA-35b), not built.
+  - name: Party
+    description: Individuals and organizations for Contacts, TMF632 (ADR 0015).
 security:
   - bearerAuth: []
 
@@ -570,6 +572,89 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /individual:
+    get:
+      tags: [Party]
+      operationId: listIndividuals
+      summary: List individuals for Contacts, by full name (ADR 0015)
+      description: |
+        The same access rule as customers: the CustomerAdministrator system role, waived until
+        MVP 0.4 so that every signed-in user account may read. Every read is audited. Date of
+        birth and country of residence are never returned.
+      responses:
+        '200':
+          description: The individuals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Individual'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /individual/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Party]
+      operationId: getIndividual
+      summary: One individual (ADR 0015)
+      description: An unknown id answers 403 like a denied one.
+      responses:
+        '200':
+          description: The individual.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Individual'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /organization:
+    get:
+      tags: [Party]
+      operationId: listOrganizations
+      summary: List organizations for Contacts, by legal name (ADR 0015)
+      description: The same access rule as `/individual`. Each organization has its contact person as `relatedParty`.
+      responses:
+        '200':
+          description: The organizations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /organization/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Party]
+      operationId: getOrganization
+      summary: One organization (ADR 0015)
+      description: An unknown id answers 403 like a denied one.
+      responses:
+        '200':
+          description: The organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /customer:
     get:
