@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.8.1
+  version: 0.9.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -11,7 +11,8 @@ info:
     sign-up (ADR 0001, 0004), authentication levels and step-up (0002), emergencies (0003),
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
-    environments and client authentication (0010) and staying signed in (0014).
+    environments and client authentication (0010), staying signed in (0014) and system roles
+    and the bootstrap (0015).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -38,7 +39,11 @@ tags:
   - name: Specification
     description: Reference data that describes what can exist, kept in configuration (ADR 0008). Not shown as an area of the app.
   - name: Permission
-    description: Who may manage the privacy policy and the terms of use, and act on behalf of a party (ADR 0008, TMF672)
+    description: |
+      Who may manage the privacy policy and the terms of use, act on behalf of a party or support
+      a customer (ADR 0008, TMF672), and the system roles of Film Site Access's employees (ADR
+      0015): a role is a `PermissionSpecificationSet`, and a granted role a `PermissionSet` that
+      refers to it.
   - name: Customer
     description: |
       Customer onboarding by Film Site Access staff (ADR 0006): list customers (UC-FSA-33a)
@@ -398,7 +403,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: '`lastOrganizationAdministrator`.'
+          description: |
+            `lastOrganizationAdministrator`, or `lastSystemAdministrator`: the user account is
+            Film Site Access's last system administrator (ADR 0015).
           content:
             application/json:
               schema:
@@ -573,7 +580,10 @@ paths:
       tags: [Customer]
       operationId: listCustomers
       summary: List customers, newest first (UC-FSA-33a)
-      description: Only a user account with the CustomerAdministrator system role. Everyone else gets 403.
+      description: |
+        All customers for a user account with the CustomerAdministrator system role. Customer
+        support gets only the customers assigned to it with `supportCustomer` (ADR 0015), possibly
+        none. Everyone else gets 403.
       parameters:
         - name: status
           in: query
@@ -603,7 +613,9 @@ paths:
       tags: [Customer]
       operationId: getCustomer
       summary: Get one customer (UC-FSA-33a)
-      description: An unknown customer also answers 403, so it doesn't reveal which exist.
+      description: |
+        An unknown customer also answers 403, so it doesn't reveal which exist. Customer support
+        gets only a customer assigned to it (ADR 0015).
       responses:
         '200':
           description: The customer.
@@ -877,14 +889,31 @@ paths:
         '401':
           $ref: '#/components/responses/NotAuthenticated'
 
+  /permissionSpecificationSet:
+    get:
+      tags: [Permission]
+      operationId: listPermissionSpecificationSets
+      summary: List the system roles that can be granted (ADR 0015)
+      responses:
+        '200':
+          description: The roles, in the order of the chain.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PermissionSpecificationSet'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+
   /permissionSet:
     get:
       tags: [Permission]
       operationId: listPermissionSets
-      summary: List a user account's permissions
+      summary: List a user account's permissions and system roles
       description: |
         Without `user.securityPrincipal.id`, the caller's own. Another account's only for whoever
-        may assign a permission to it.
+        may assign a permission or grant a system role to it.
       parameters:
         - name: user.securityPrincipal.id
           in: query
@@ -908,11 +937,26 @@ paths:
     post:
       tags: [Permission]
       operationId: createPermissionSet
-      summary: Assign a permission to a user account
+      summary: Assign a permission or grant a system role to a user account
       description: |
-        `managePrivacyPolicy` and `manageTermsOfUse`: only a customer administrator in Film Site
-        Access's own tenant, to a user account there. `actOnBehalfOf`: the Administrator of the
-        user account's tenant; its permission needs a `managedAssetGroup` naming the party.
+        Either one `permission` or one `permissionSpecificationSet`, not both.
+
+        Permissions (ADR 0008, 0015):
+        - `managePrivacyPolicy` and `manageTermsOfUse`: only a customer administrator in Film Site
+          Access's own tenant, to a user account there.
+        - `actOnBehalfOf`: the Administrator of the user account's tenant; its permission needs a
+          `managedAssetGroup` naming the party.
+        - `supportCustomer`: only a system administrator, to another user account with the
+          customer support role; its permission needs a `managedAssetGroup` naming the customer's
+          organization or individual.
+
+        System roles (ADR 0015), only to another user account of Film Site Access, without
+        `validFor`; the role runs until it is revoked:
+        - `systemAdministrator`, `supportAdministrator` and `customerAdministrator`: a system
+          administrator.
+        - `customerSupport`: a support administrator.
+
+        Nobody grants a role or assigns `supportCustomer` to themselves.
       requestBody:
         required: true
         content:
@@ -932,16 +976,24 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`systemRoleAlreadyGranted`: the user account already has the role.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /permissionSet/{id}:
     patch:
       tags: [Permission]
       operationId: updatePermissionSet
-      summary: End a permission
+      summary: End a permission or revoke a system role
       description: |
         Sets the end of the permission set's validity, as TMF672 does: an end now or in the past
         revokes it now; an end in the future shortens it. The end can't be moved later, and nothing
         else can be changed. The set is kept for the audit trail.
+
+        A system role is revoked now, whatever end is given, by whoever may grant it (ADR 0015).
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -964,7 +1016,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`permissionSetNotActive`: the permission has already ended.'
+          description: |
+            `permissionSetNotActive`: the permission or role has already ended.
+            `lastSystemAdministrator`: the role is Film Site Access's last system administrator's.
           content:
             application/json:
               schema:
@@ -1940,7 +1994,7 @@ components:
       properties:
         id:
           type: string
-          enum: [managePrivacyPolicy, manageTermsOfUse, actOnBehalfOf]
+          enum: [managePrivacyPolicy, manageTermsOfUse, actOnBehalfOf, supportCustomer]
         name:
           type: string
         description:
@@ -1950,7 +2004,7 @@ components:
           enum: [AgreementSpecification, Party]
         action:
           type: string
-          enum: [publishPrivacyPolicy, publishTermsOfUse, actOnBehalfOf]
+          enum: [publishPrivacyPolicy, publishTermsOfUse, actOnBehalfOf, supportCustomer]
         '@type':
           type: string
           enum: [PermissionSpecification]
@@ -1961,7 +2015,7 @@ components:
       properties:
         id:
           type: string
-          enum: [managePrivacyPolicy, manageTermsOfUse, actOnBehalfOf]
+          enum: [managePrivacyPolicy, manageTermsOfUse, actOnBehalfOf, supportCustomer]
         name:
           type: string
         function:
@@ -1974,6 +2028,43 @@ components:
         '@referredType':
           type: string
           enum: [PermissionSpecification]
+
+    SystemRoleValue:
+      type: string
+      description: |
+        A system role of Film Site Access's employees that can be granted (ADR 0015). A system
+        administrator grants the first three, a support administrator `customerSupport`.
+      enum: [systemAdministrator, supportAdministrator, customerAdministrator, customerSupport]
+
+    PermissionSpecificationSet:
+      type: object
+      description: A system role (ADR 0015), as a TMF672 `PermissionSpecificationSet`.
+      required: [id, name, description]
+      properties:
+        id:
+          $ref: '#/components/schemas/SystemRoleValue'
+        name:
+          type: string
+        description:
+          type: string
+        '@type':
+          type: string
+          enum: [PermissionSpecificationSet]
+
+    PermissionSpecificationSetRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          $ref: '#/components/schemas/SystemRoleValue'
+        name:
+          type: string
+        '@type':
+          type: string
+          enum: [PermissionSpecificationSetRef]
+        '@referredType':
+          type: string
+          enum: [PermissionSpecificationSet]
 
     PartyAssetGroup:
       type: object
@@ -2023,7 +2114,8 @@ components:
       type: object
       description: |
         Who assigned the permission set (TMF672 `granter`, a `RelatedPartyRefOrPartyRoleRef`):
-        the individual of the user account that assigned it.
+        the individual of the user account that assigned it. Left out for a system role the
+        backend granted, such as the bootstrap's.
       required: [partyOrPartyRole]
       properties:
         partyOrPartyRole:
@@ -2047,8 +2139,9 @@ components:
       description: |
         Permissions assigned to a user account (TMF672 v5.1). Film Site Access assigns one
         permission per set, so that each can be ended and audited on its own. A set is active
-        from `validFor.startDateTime` until `validFor.endDateTime`, if it has one.
-      required: [id, creationDate, user, granter, permission, validFor]
+        from `validFor.startDateTime` until `validFor.endDateTime`, if it has one. A system role
+        is a set with `permissionSpecificationSet` and an empty `permission` (ADR 0015).
+      required: [id, creationDate, user, permission, validFor]
       properties:
         id:
           type: string
@@ -2061,10 +2154,12 @@ components:
           $ref: '#/components/schemas/PermissionGranter'
         permission:
           type: array
-          minItems: 1
+          minItems: 0
           maxItems: 1
           items:
             $ref: '#/components/schemas/Permission'
+        permissionSpecificationSet:
+          $ref: '#/components/schemas/PermissionSpecificationSetRef'
         validFor:
           $ref: '#/components/schemas/ValidFor'
         '@type':
@@ -2085,7 +2180,8 @@ components:
 
     PermissionSetCreate:
       type: object
-      required: [user, permission]
+      description: One `permission` or one `permissionSpecificationSet` (a system role), not both.
+      required: [user]
       properties:
         user:
           type: object
@@ -2111,15 +2207,22 @@ components:
                 properties:
                   id:
                     type: string
-                    enum: [managePrivacyPolicy, manageTermsOfUse, actOnBehalfOf]
+                    enum: [managePrivacyPolicy, manageTermsOfUse, actOnBehalfOf, supportCustomer]
               managedAssetGroup:
                 allOf:
                   - $ref: '#/components/schemas/PartyAssetGroup'
-                description: Required for `actOnBehalfOf`, not allowed for the others.
+                description: Required for `actOnBehalfOf` and `supportCustomer`, not allowed for the others.
+        permissionSpecificationSet:
+          type: object
+          description: The system role to grant (ADR 0015).
+          required: [id]
+          properties:
+            id:
+              $ref: '#/components/schemas/SystemRoleValue'
         validFor:
           allOf:
             - $ref: '#/components/schemas/ValidFor'
-          description: An end in the future, or none. The start is always now.
+          description: An end in the future, or none. The start is always now. Not allowed with a system role.
 
     PermissionSetUpdate:
       type: object
