@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.15.0
+  version: 0.16.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -50,6 +50,8 @@ tags:
     description: |
       Individuals and organizations for Contacts, TMF632 (ADR 0015): those in the caller's
       contact lists (ADR 0017). An individual is read with the organizations they belong to (ADR 0016).
+  - name: Family
+    description: Families and their members (UC-FSA-11a, fsa-backend ADR 0019). No TM Forum Open API covers a party group.
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
@@ -1391,6 +1393,91 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: '`unknownPartyRoleSpecification`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /partyGroup:
+    get:
+      tags: [Family]
+      operationId: listPartyGroups
+      summary: The caller's families with their active members (UC-FSA-11a)
+      responses:
+        '200':
+          description: The families, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PartyGroup'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Family]
+      operationId: createPartyGroup
+      summary: Create a family, with the caller as its first member (UC-FSA-11a)
+      description: Every signed-in user account may. The family is in tenant 0. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyGroupCreate'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /partyGroup/{id}/member:
+    post:
+      tags: [Family]
+      operationId: createPartyGroupMember
+      summary: Add an individual to a family (UC-FSA-11a)
+      description: |
+        Only an active member of the family may; anyone else, and an unknown family, answers 403.
+        Audited.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyGroupMemberCreate'
+      responses:
+        '201':
+          description: Added; the family with its members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`alreadyFamilyMember`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`unknownIndividual`.'
           content:
             application/json:
               schema:
@@ -2826,3 +2913,78 @@ components:
               type: string
               format: date-time
               description: A planned end, in the future.
+
+    # MARK: Families (UC-FSA-11a, fsa-backend ADR 0019)
+
+    FamilyRelationship:
+      type: string
+      enum: [parent, child, guardian, partner, sibling, other]
+
+    PartyGroupMember:
+      type: object
+      required: [id, individual, relationship, status, validFor]
+      properties:
+        id:
+          type: string
+        individual:
+          type: object
+          required: [id, '@referredType']
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            '@referredType':
+              type: string
+              enum: [Individual]
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        status:
+          type: string
+          enum: [active]
+        validFor:
+          $ref: '#/components/schemas/ValidFor'
+
+    PartyGroup:
+      type: object
+      required: [id, href, name, member, '@type']
+      properties:
+        id:
+          type: string
+        href:
+          type: string
+        name:
+          type: string
+        member:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartyGroupMember'
+        '@type':
+          type: string
+          enum: [PartyGroup]
+
+    PartyGroupCreate:
+      type: object
+      required: [name, relationship]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        relationship:
+          allOf:
+            - $ref: '#/components/schemas/FamilyRelationship'
+          description: How the caller, the first member, relates to the family.
+
+    PartyGroupMemberCreate:
+      type: object
+      required: [individual, relationship]
+      properties:
+        individual:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
