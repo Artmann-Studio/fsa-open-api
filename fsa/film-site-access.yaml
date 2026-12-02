@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.8.1
+  version: 0.10.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -11,7 +11,8 @@ info:
     sign-up (ADR 0001, 0004), authentication levels and step-up (0002), emergencies (0003),
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
-    environments and client authentication (0010) and staying signed in (0014).
+    environments and client authentication (0010), staying signed in (0014) and an
+    individual in an organization (0016) and each party's contact list (0017).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -46,7 +47,13 @@ tags:
       services by staff has no use case yet. A customer's own change to its services is a
       service order (UC-FSA-35b), not built.
   - name: Party
-    description: Individuals and organizations for Contacts, TMF632 (ADR 0015).
+    description: |
+      Individuals and organizations for Contacts, TMF632 (ADR 0015): those in the caller's
+      contact lists (ADR 0017). An individual is read with the organizations they belong to (ADR 0016).
+  - name: Party role
+    description: |
+      An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
+      individual belongs to the organization; the role is in the organization's tenant.
 security:
   - bearerAuth: []
 
@@ -579,9 +586,10 @@ paths:
       operationId: listIndividuals
       summary: List individuals for Contacts, by full name (ADR 0015)
       description: |
-        The same access rule as customers: the CustomerAdministrator system role, waived until
-        MVP 0.4 so that every signed-in user account may read. Every read is audited. Date of
-        birth and country of residence are never returned.
+        The individuals in the caller's contact lists: its own and those of the organizations it
+        administers (ADR 0017). Contacts themselves are internal and not part of this API. A
+        CustomerAdministrator in Film Site Access's tenant reads every individual. Every read is
+        audited. Date of birth and country of residence are never returned.
       responses:
         '200':
           description: The individuals.
@@ -596,21 +604,56 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+    post:
+      tags: [Party]
+      operationId: createIndividual
+      summary: Add a new individual as a contact (UC-FSA-13a, ADR 0017)
+      description: |
+        Creates the individual, with a name and optionally an email address and a mobile number,
+        and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
+        an organization the caller administers. Contacts are internal: the caller then reads the
+        individual from `/individual`. The individual gets no user account. Every attempt is
+        audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndividualCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Individual'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /individual/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
     get:
       tags: [Party]
       operationId: getIndividual
-      summary: One individual (ADR 0015)
-      description: An unknown id answers 403 like a denied one.
+      summary: One individual, with the organizations they belong to (ADR 0015, 0016)
+      description: |
+        A party outside the caller's contact lists, or an unknown id, answers 403. `relatedParty` lists the organizations the
+        individual belongs to now, with role `organization`, by legal name: none, one or many.
+        Ended memberships aren't listed. Belonging to a child organization doesn't list its parent.
       responses:
         '200':
           description: The individual.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Individual'
+                allOf:
+                  - $ref: '#/components/schemas/Individual'
+                required: [relatedParty]
         '401':
           $ref: '#/components/responses/NotAuthenticated'
         '403':
@@ -621,7 +664,9 @@ paths:
       tags: [Party]
       operationId: listOrganizations
       summary: List organizations for Contacts, by legal name (ADR 0015)
-      description: The same access rule as `/individual`. Each organization has its contact person as `relatedParty`.
+      description: |
+        The organizations in the caller's contact lists, the same rule as `/individual` (ADR 0017).
+        Each organization has its contact person as `relatedParty`.
       responses:
         '200':
           description: The organizations.
@@ -636,6 +681,47 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+    post:
+      tags: [Party]
+      operationId: createOrganization
+      summary: Add an existing organization as a contact (UC-FSA-13a, ADR 0017)
+      description: |
+        Finds the organization by its organization number in its country of jurisdiction, where
+        the number is unique, and puts it in the caller's contact list, or, with `relatedParty`
+        role `owner`, in that of an organization the caller administers. Only organizations that
+        exist can be added. Every attempt is audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`contactExists`: already among the contacts.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`unknownOrganization`: no organization with that number in that country.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /organization/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -643,7 +729,7 @@ paths:
       tags: [Party]
       operationId: getOrganization
       summary: One organization (ADR 0015)
-      description: An unknown id answers 403 like a denied one.
+      description: An organization outside the caller's contact lists, or an unknown id, answers 403 (ADR 0017).
       responses:
         '200':
           description: The organization.
@@ -1058,6 +1144,72 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /partyRoleSpecification:
+    get:
+      tags: [Party role]
+      operationId: listPartyRoleSpecifications
+      summary: List the roles an individual can have in an organization (TMF669)
+      description: Global roles only, for now `employee`.
+      responses:
+        '200':
+          description: The party role specifications.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PartyRoleSpecification'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+
+  /partyRole:
+    post:
+      tags: [Party role]
+      operationId: createPartyRole
+      summary: Add an individual to an organization with a role (UC-FSA-10a)
+      description: |
+        The individual (`engagedParty`) belongs to the organization (`relatedParty` with role
+        `organization`) from `validFor.startDateTime`, or now, and has the role there. An
+        individual can belong to several organizations at the same time; adding another role
+        in the same organization reuses the membership.
+
+        Only the organization's contact person may add individuals to it (product owner,
+        2026-12-02). The role belongs to the organization's tenant, so the organization's
+        customer must be set up first. Every attempt is audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyRoleCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyRole'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `partyRoleExists`: the individual already has this role in the organization.
+            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`unknownIndividual` or `unknownPartyRoleSpecification`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1314,6 +1466,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ContactMedium'
+        relatedParty:
+          type: array
+          description: |
+            The organizations the individual belongs to now, with role `organization` (ADR 0016).
+            Only from `GET /individual/{id}`.
+          items:
+            $ref: '#/components/schemas/RelatedParty'
         '@type':
           type: string
           enum: [Individual]
@@ -1360,10 +1519,11 @@ components:
           type: string
         role:
           type: string
-          example: contact
+          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to.'
+          enum: [contact, organization]
         '@referredType':
           type: string
-          enum: [Individual]
+          enum: [Individual, Organization]
 
     UserAccount:
       type: object
@@ -2232,3 +2392,206 @@ components:
             endDateTime:
               type: string
               format: date-time
+
+    # MARK: Party roles (UC-FSA-10a, TMF669)
+
+    PartyRoleSpecification:
+      type: object
+      required: [id, name, description, '@type']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          example: employee
+        description:
+          type: string
+        '@type':
+          type: string
+          enum: [PartyRoleSpecification]
+
+    PartyRoleSpecificationRef:
+      type: object
+      required: [id, name, '@type', '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        '@type':
+          type: string
+          enum: [PartyRoleSpecificationRef]
+        '@referredType':
+          type: string
+          enum: [PartyRoleSpecification]
+
+    PartyRef:
+      type: object
+      required: [id, '@type', '@referredType']
+      properties:
+        id:
+          type: string
+        '@type':
+          type: string
+          enum: [PartyRef]
+        '@referredType':
+          type: string
+          enum: [Individual, Organization]
+
+    RelatedPartyOrPartyRole:
+      type: object
+      required: [role, partyOrPartyRole, '@type']
+      properties:
+        role:
+          type: string
+          enum: [organization]
+        partyOrPartyRole:
+          $ref: '#/components/schemas/PartyRef'
+        '@type':
+          type: string
+          enum: [RelatedPartyOrPartyRole]
+
+    PartyRole:
+      type: object
+      required: [id, href, name, status, engagedParty, partyRoleSpecification, relatedParty, validFor, '@type']
+      properties:
+        id:
+          type: string
+        href:
+          type: string
+        name:
+          type: string
+          description: The name of the role's specification.
+        status:
+          type: string
+          enum: [active, ended]
+        engagedParty:
+          allOf:
+            - $ref: '#/components/schemas/PartyRef'
+          description: The individual who has the role.
+        partyRoleSpecification:
+          $ref: '#/components/schemas/PartyRoleSpecificationRef'
+        relatedParty:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
+          description: The organization the individual belongs to.
+        validFor:
+          $ref: '#/components/schemas/ValidFor'
+        '@type':
+          type: string
+          enum: [PartyRole]
+
+    PartyRoleCreate:
+      type: object
+      required: [engagedParty, partyRoleSpecification, relatedParty]
+      properties:
+        engagedParty:
+          type: object
+          required: [id, '@referredType']
+          properties:
+            id:
+              type: string
+            '@referredType':
+              type: string
+              enum: [Individual]
+        partyRoleSpecification:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+        relatedParty:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [role, partyOrPartyRole]
+            properties:
+              role:
+                type: string
+                enum: [organization]
+              partyOrPartyRole:
+                type: object
+                required: [id, '@referredType']
+                properties:
+                  id:
+                    type: string
+                  '@referredType':
+                    type: string
+                    enum: [Organization]
+        validFor:
+          type: object
+          description: A start, or none for now. No end when the role is added.
+          properties:
+            startDateTime:
+              type: string
+              format: date-time
+
+    # MARK: Contacts (UC-FSA-13a, fsa-backend ADR 0017)
+
+    ContactListOwner:
+      type: object
+      description: The organization whose contact list gets the contact; one the caller administers.
+      required: [id, role, '@referredType']
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [owner]
+        '@referredType':
+          type: string
+          enum: [Organization]
+
+    IndividualCreate:
+      type: object
+      required: [fullName]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        contactMedium:
+          type: array
+          maxItems: 2
+          description: At most one email address and one mobile number.
+          items:
+            $ref: '#/components/schemas/ContactMedium'
+        relatedParty:
+          type: array
+          maxItems: 1
+          description: Without it, the caller's own contact list.
+          items:
+            $ref: '#/components/schemas/ContactListOwner'
+
+    OrganizationCreate:
+      type: object
+      required: [organizationIdentification, countryOfJurisdiction]
+      properties:
+        organizationIdentification:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [identificationId, identificationType]
+            properties:
+              identificationId:
+                type: string
+              identificationType:
+                type: string
+                enum: [Organization number]
+        countryOfJurisdiction:
+          type: string
+          description: ISO 3166-1 alpha-2. The organization number is unique within it.
+          example: SE
+        relatedParty:
+          type: array
+          maxItems: 1
+          description: Without it, the caller's own contact list.
+          items:
+            $ref: '#/components/schemas/ContactListOwner'
