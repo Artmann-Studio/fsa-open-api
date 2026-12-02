@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.13.0
+  version: 0.13.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1279,8 +1279,8 @@ paths:
         individual can belong to several organizations at the same time; adding another role
         in the same organization reuses the membership.
 
-        Only the organization's contact person may add individuals to it (product owner,
-        2026-12-02). The role belongs to the organization's tenant, so the organization's
+        In version 0.3 every member of the organization, and its contact person, may add
+        individuals to it (product owner, 2026-12-02). The role belongs to the organization's tenant, so the organization's
         customer must be set up first. Every attempt is audited.
       requestBody:
         required: true
