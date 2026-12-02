@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.9.0
+  version: 0.10.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -12,7 +12,7 @@ info:
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014) and an
-    individual in an organization (0016).
+    individual in an organization (0016). Contacts: 0015.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -46,6 +46,11 @@ tags:
       and add a customer, the CRM customer id and setup (UC-FSA-33b). Adding and ending
       services by staff has no use case yet. A customer's own change to its services is a
       service order (UC-FSA-35b), not built.
+  - name: Contacts
+    description: |
+      Individuals and organizations, read only (UC-FSA-12, ADR 0015, TMF632). Same access rule as
+      customers; every read is audited. An individual is read with the organizations they belong to
+      (ADR 0016).
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
@@ -975,6 +980,89 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /individual:
+    get:
+      tags: [Contacts]
+      operationId: listIndividuals
+      summary: List individuals (UC-FSA-12)
+      description: By full name. Without the organizations they belong to; read one for those.
+      responses:
+        '200':
+          description: The individuals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Individual'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /individual/{id}:
+    get:
+      tags: [Contacts]
+      operationId: getIndividual
+      summary: Read an individual and the organizations they belong to (UC-FSA-12, ADR 0016)
+      description: |
+        `relatedParty` lists the organizations the individual belongs to now, with role
+        `organization`, by legal name: none, one or many. Ended memberships aren't listed.
+        Belonging to a child organization doesn't list its parent.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The individual.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Individual'
+                required: [relatedParty]
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /organization:
+    get:
+      tags: [Contacts]
+      operationId: listOrganizations
+      summary: List organizations with their contact person (UC-FSA-12)
+      responses:
+        '200':
+          description: The organizations, by legal name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /organization/{id}:
+    get:
+      tags: [Contacts]
+      operationId: getOrganization
+      summary: Read an organization with its contact person (UC-FSA-12)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /partyRoleSpecification:
     get:
       tags: [Party role]
@@ -1285,6 +1373,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ContactMedium'
+        relatedParty:
+          type: array
+          description: |
+            The organizations the individual belongs to now, with role `organization` (ADR 0016).
+            Only from `GET /individual/{id}`.
+          items:
+            $ref: '#/components/schemas/RelatedParty'
         '@type':
           type: string
           enum: [Individual]
@@ -1331,10 +1426,11 @@ components:
           type: string
         role:
           type: string
-          example: contact
+          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to.'
+          enum: [contact, organization]
         '@referredType':
           type: string
-          enum: [Individual]
+          enum: [Individual, Organization]
 
     UserAccount:
       type: object
