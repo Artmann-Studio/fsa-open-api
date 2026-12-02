@@ -12,7 +12,7 @@ info:
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014) and an
-    individual in an organization (0016).
+    individual in an organization (0016) and each party's contact list (0017).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -48,8 +48,8 @@ tags:
       service order (UC-FSA-35b), not built.
   - name: Party
     description: |
-      Individuals and organizations for Contacts, TMF632 (ADR 0015). An individual is read with
-      the organizations they belong to (ADR 0016).
+      Individuals and organizations for Contacts, TMF632 (ADR 0015): those in the caller's
+      contact lists (ADR 0017). An individual is read with the organizations they belong to (ADR 0016).
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
@@ -586,9 +586,10 @@ paths:
       operationId: listIndividuals
       summary: List individuals for Contacts, by full name (ADR 0015)
       description: |
-        The same access rule as customers: the CustomerAdministrator system role, waived until
-        MVP 0.4 so that every signed-in user account may read. Every read is audited. Date of
-        birth and country of residence are never returned.
+        The individuals in the caller's contact lists: its own and those of the organizations it
+        administers (ADR 0017). Contacts themselves are internal and not part of this API. A
+        CustomerAdministrator in Film Site Access's tenant reads every individual. Every read is
+        audited. Date of birth and country of residence are never returned.
       responses:
         '200':
           description: The individuals.
@@ -611,7 +612,7 @@ paths:
       operationId: getIndividual
       summary: One individual, with the organizations they belong to (ADR 0015, 0016)
       description: |
-        An unknown id answers 403 like a denied one. `relatedParty` lists the organizations the
+        A party outside the caller's contact lists, or an unknown id, answers 403. `relatedParty` lists the organizations the
         individual belongs to now, with role `organization`, by legal name: none, one or many.
         Ended memberships aren't listed. Belonging to a child organization doesn't list its parent.
       responses:
@@ -633,7 +634,9 @@ paths:
       tags: [Party]
       operationId: listOrganizations
       summary: List organizations for Contacts, by legal name (ADR 0015)
-      description: The same access rule as `/individual`. Each organization has its contact person as `relatedParty`.
+      description: |
+        The organizations in the caller's contact lists, the same rule as `/individual` (ADR 0017).
+        Each organization has its contact person as `relatedParty`.
       responses:
         '200':
           description: The organizations.
@@ -655,7 +658,7 @@ paths:
       tags: [Party]
       operationId: getOrganization
       summary: One organization (ADR 0015)
-      description: An unknown id answers 403 like a denied one.
+      description: An organization outside the caller's contact lists, or an unknown id, answers 403 (ADR 0017).
       responses:
         '200':
           description: The organization.
