@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.14.0
+  version: 0.15.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1350,10 +1350,16 @@ paths:
     patch:
       tags: [Party role]
       operationId: patchPartyRole
-      summary: Change an individual's role in an organization (UC-FSA-10b)
+      summary: Change or end an individual's role in an organization (UC-FSA-10b, UC-FSA-10c)
       description: |
         Changes the role (`partyRoleSpecification`), the start and a planned end, which must be in
-        the future: ending the relation now is UC-FSA-10c. What isn't given stays. Those who
+        the future. What isn't given stays.
+
+        `{"status": "ended"}`, alone, ends the role now (UC-FSA-10c). It is kept with status
+        `ended` and its end set to now (or to its start, if it hasn't started). When it was the
+        individual's last active role in the organization, the membership ends too, and the
+        individual no longer administers the organization. An ended role answers 403 like an
+        unknown one. Those who
         administer the organization may, in version 0.3 every member; anyone else, and an unknown
         role, answers 403. Audited.
       parameters:
@@ -2797,9 +2803,13 @@ components:
 
     PartyRoleUpdate:
       type: object
-      description: At least one of the two.
+      description: At least one of `partyRoleSpecification` and `validFor`, or `status` alone.
       minProperties: 1
       properties:
+        status:
+          type: string
+          enum: [ended]
+          description: Ends the role now (UC-FSA-10c); given alone.
         partyRoleSpecification:
           type: object
           required: [id]
