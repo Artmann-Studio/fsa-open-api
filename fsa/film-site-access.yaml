@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.12.0
+  version: 0.13.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -731,6 +731,15 @@ paths:
       description: |
         The organizations in the caller's contact lists, the same rule as `/individual` (ADR 0017).
         Each organization has its contact person as `relatedParty`.
+      parameters:
+        - name: administered
+          in: query
+          required: false
+          description: |
+            `true`: instead the organizations the caller administers, whose contact lists it may add
+            contacts to (`relatedParty` role `owner`), whether or not they are in its own list.
+          schema:
+            type: boolean
       responses:
         '200':
           description: The organizations.
