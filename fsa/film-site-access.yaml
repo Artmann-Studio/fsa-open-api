@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.13.1
+  version: 0.14.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1269,6 +1269,36 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
 
   /partyRole:
+    get:
+      tags: [Party role]
+      operationId: listPartyRoles
+      summary: List an organization's members and their roles (UC-FSA-10b)
+      description: |
+        The active roles played for the organization, by start, with each individual's name.
+        Those who administer the organization may, in version 0.3 every member; anyone else,
+        and an unknown organization, answers 403. Audited.
+      parameters:
+        - name: relatedParty.id
+          in: query
+          required: true
+          description: The organization's id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The roles.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PartyRole'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       tags: [Party role]
       operationId: createPartyRole
@@ -1311,6 +1341,50 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: '`unknownIndividual` or `unknownPartyRoleSpecification`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /partyRole/{id}:
+    patch:
+      tags: [Party role]
+      operationId: patchPartyRole
+      summary: Change an individual's role in an organization (UC-FSA-10b)
+      description: |
+        Changes the role (`partyRoleSpecification`), the start and a planned end, which must be in
+        the future: ending the relation now is UC-FSA-10c. What isn't given stays. Those who
+        administer the organization may, in version 0.3 every member; anyone else, and an unknown
+        role, answers 403. Audited.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyRoleUpdate'
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyRole'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`partyRoleExists`: the individual already has that role in the organization.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`unknownPartyRoleSpecification`.'
           content:
             application/json:
               schema:
@@ -2537,6 +2611,9 @@ components:
       properties:
         id:
           type: string
+        name:
+          type: string
+          description: The party's name, in the list of an organization's members.
         '@type':
           type: string
           enum: [PartyRef]
@@ -2717,3 +2794,25 @@ components:
           description: Replaces the email address and mobile number; at most one of each.
           items:
             $ref: '#/components/schemas/ContactMedium'
+
+    PartyRoleUpdate:
+      type: object
+      description: At least one of the two.
+      minProperties: 1
+      properties:
+        partyRoleSpecification:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+        validFor:
+          type: object
+          properties:
+            startDateTime:
+              type: string
+              format: date-time
+            endDateTime:
+              type: string
+              format: date-time
+              description: A planned end, in the future.
