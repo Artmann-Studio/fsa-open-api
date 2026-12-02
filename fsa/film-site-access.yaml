@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.10.0
+  version: 0.9.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -12,7 +12,7 @@ info:
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014) and an
-    individual in an organization (0016). Contacts: 0015.
+    individual in an organization (0016).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -46,11 +46,10 @@ tags:
       and add a customer, the CRM customer id and setup (UC-FSA-33b). Adding and ending
       services by staff has no use case yet. A customer's own change to its services is a
       service order (UC-FSA-35b), not built.
-  - name: Contacts
+  - name: Party
     description: |
-      Individuals and organizations, read only (UC-FSA-12, ADR 0015, TMF632). Same access rule as
-      customers; every read is audited. An individual is read with the organizations they belong to
-      (ADR 0016).
+      Individuals and organizations for Contacts, TMF632 (ADR 0015). An individual is read with
+      the organizations they belong to (ADR 0016).
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
@@ -93,9 +92,11 @@ paths:
       operationId: signUp
       summary: Sign up an individual (UC-FSA-31a) or an organization (UC-FSA-31b)
       description: |
-        Creates the individual (or the organization and its contact person), a user account
-        and a customer, and sends a six-digit code to the email address. The person verifies
-        the address and chooses a password with `POST /customer/{id}/emailVerification`.
+        Creates the individual (or the organization and its contact person) and a user
+        account, and sends a six-digit code to the email address. An organization also gets a
+        customer; an individual does not, up to and including MVP 1.0 (ADR 0006, changed
+        2026-12-01). The person verifies the address and chooses a password with
+        `POST /userAccount/{id}/emailVerification`, using the user account's id.
         The username is the email address. An organization's number is checked with
         Bolagsverket, and the registered name is used (not in development and test).
 
@@ -140,7 +141,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /customer/{id}/emailVerification:
+  /userAccount/{id}/emailVerification:
     post:
       tags: [Sign-up]
       operationId: verifyEmail
@@ -148,7 +149,8 @@ paths:
       description: |
         The code is valid for 15 minutes and five attempts. A password that breaks the
         policy (12–128 characters, not the email address) is refused without using up an
-        attempt. An unknown customer answers like a wrong code.
+        attempt. An unknown user account answers like a wrong code. Before 2026-12-01 the
+        path was `/customer/{id}/emailVerification`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -164,7 +166,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CustomerStatus'
+                $ref: '#/components/schemas/EmailVerificationResponse'
         '400':
           description: '`invalidVerificationCode` or `invalidPassword`.'
           content:
@@ -190,18 +192,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /customer/{id}/emailVerificationCode:
+  /userAccount/{id}/emailVerificationCode:
     post:
       tags: [Sign-up]
       operationId: resendEmailVerificationCode
       summary: Send a new code (UC-FSA-31c)
-      description: Replaces the earlier code while the address isn't verified. Answers 204 in every case, so it doesn't reveal which customers exist.
+      description: Replaces the earlier code while the address isn't verified. Answers 204 in every case, so it doesn't reveal which user accounts exist.
       security: []
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '204':
-          description: A new code has been sent, if the customer is waiting for verification.
+          description: A new code has been sent, if the user account is waiting for verification.
 
   /authenticationMethod:
     get:
@@ -577,6 +579,94 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /individual:
+    get:
+      tags: [Party]
+      operationId: listIndividuals
+      summary: List individuals for Contacts, by full name (ADR 0015)
+      description: |
+        The same access rule as customers: the CustomerAdministrator system role, waived until
+        MVP 0.4 so that every signed-in user account may read. Every read is audited. Date of
+        birth and country of residence are never returned.
+      responses:
+        '200':
+          description: The individuals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Individual'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /individual/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Party]
+      operationId: getIndividual
+      summary: One individual, with the organizations they belong to (ADR 0015, 0016)
+      description: |
+        An unknown id answers 403 like a denied one. `relatedParty` lists the organizations the
+        individual belongs to now, with role `organization`, by legal name: none, one or many.
+        Ended memberships aren't listed. Belonging to a child organization doesn't list its parent.
+      responses:
+        '200':
+          description: The individual.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Individual'
+                required: [relatedParty]
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /organization:
+    get:
+      tags: [Party]
+      operationId: listOrganizations
+      summary: List organizations for Contacts, by legal name (ADR 0015)
+      description: The same access rule as `/individual`. Each organization has its contact person as `relatedParty`.
+      responses:
+        '200':
+          description: The organizations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /organization/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Party]
+      operationId: getOrganization
+      summary: One organization (ADR 0015)
+      description: An unknown id answers 403 like a denied one.
+      responses:
+        '200':
+          description: The organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /customer:
     get:
@@ -980,89 +1070,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /individual:
-    get:
-      tags: [Contacts]
-      operationId: listIndividuals
-      summary: List individuals (UC-FSA-12)
-      description: By full name. Without the organizations they belong to; read one for those.
-      responses:
-        '200':
-          description: The individuals.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Individual'
-        '401':
-          $ref: '#/components/responses/NotAuthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
-  /individual/{id}:
-    get:
-      tags: [Contacts]
-      operationId: getIndividual
-      summary: Read an individual and the organizations they belong to (UC-FSA-12, ADR 0016)
-      description: |
-        `relatedParty` lists the organizations the individual belongs to now, with role
-        `organization`, by legal name: none, one or many. Ended memberships aren't listed.
-        Belonging to a child organization doesn't list its parent.
-      parameters:
-        - $ref: '#/components/parameters/Id'
-      responses:
-        '200':
-          description: The individual.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Individual'
-                required: [relatedParty]
-        '401':
-          $ref: '#/components/responses/NotAuthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
-  /organization:
-    get:
-      tags: [Contacts]
-      operationId: listOrganizations
-      summary: List organizations with their contact person (UC-FSA-12)
-      responses:
-        '200':
-          description: The organizations, by legal name.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Organization'
-        '401':
-          $ref: '#/components/responses/NotAuthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
-  /organization/{id}:
-    get:
-      tags: [Contacts]
-      operationId: getOrganization
-      summary: Read an organization with its contact person (UC-FSA-12)
-      parameters:
-        - $ref: '#/components/parameters/Id'
-      responses:
-        '200':
-          description: The organization.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Organization'
-        '401':
-          $ref: '#/components/responses/NotAuthenticated'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
   /partyRoleSpecification:
     get:
       tags: [Party role]
@@ -1348,13 +1355,25 @@ components:
 
     SignUpResponse:
       type: object
-      description: The individual (for an organization, its contact person), the organization if any, the user account and the customer.
+      description: The individual (for an organization, its contact person), the organization if any, the user account and, for an organization, the customer.
       required: [userAccount]
       properties:
         individual:
           $ref: '#/components/schemas/Individual'
         organization:
           $ref: '#/components/schemas/Organization'
+        userAccount:
+          $ref: '#/components/schemas/UserAccount'
+        customer:
+          description: Only for an organization. An individual is not a customer until after MVP 1.0.
+          allOf:
+            - $ref: '#/components/schemas/CustomerStatus'
+
+    EmailVerificationResponse:
+      type: object
+      description: The verified user account and, for an organization, its customer, now `pending`.
+      required: [userAccount]
+      properties:
         userAccount:
           $ref: '#/components/schemas/UserAccount'
         customer:
