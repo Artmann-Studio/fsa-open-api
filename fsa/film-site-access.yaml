@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.11.0
+  version: 0.12.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -690,6 +690,39 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+    delete:
+      tags: [Party]
+      operationId: deleteIndividual
+      summary: Remove the individual from the contacts (UC-FSA-13c, ADR 0017)
+      description: |
+        Deletes the entry in the caller's contact list, or with `owner` in that of an
+        organization the caller administers. The individual itself stays, with all its data. This
+        departs from TMF632, where DELETE removes the party: contacts are internal, and the
+        product owner decided on 2026-12-02 that this is how a contact is removed. Every attempt is
+        audited.
+      parameters:
+        - name: owner
+          in: query
+          required: false
+          description: The organization whose contact list to remove it from; one the caller administers.
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Removed from the contacts.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`notAContact`: not among the contacts, or no such individual.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /organization:
     get:
       tags: [Party]
@@ -772,6 +805,39 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+    delete:
+      tags: [Party]
+      operationId: deleteOrganization
+      summary: Remove the organization from the contacts (UC-FSA-13c, ADR 0017)
+      description: |
+        Deletes the entry in the caller's contact list, or with `owner` in that of an
+        organization the caller administers. The organization itself stays, with all its data. This
+        departs from TMF632, where DELETE removes the party: contacts are internal, and the
+        product owner decided on 2026-12-02 that this is how a contact is removed. Every attempt is
+        audited.
+      parameters:
+        - name: owner
+          in: query
+          required: false
+          description: The organization whose contact list to remove it from; one the caller administers.
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Removed from the contacts.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`notAContact`: not among the contacts, or no such organization.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /customer:
     get:
