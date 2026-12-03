@@ -658,6 +658,12 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`contactExists`: the individual, the same one or one with the same email address or mobile number, is already among the contacts.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individual/{id}:
     parameters:
@@ -687,14 +693,20 @@ paths:
     patch:
       tags: [Party]
       operationId: patchIndividual
-      summary: Change a contact's name, email address and mobile number (UC-FSA-13b, ADR 0017)
+      summary: Correct one's own name (UC-FSA-15), or change a contact (UC-FSA-13b)
       description: |
-        Only the party that created the individual as a contact (`POST /individual`) may: the
-        caller's own individual, or an organization the caller administers. And only while the
-        individual has no user account and is in no other party's contact list. Anyone else, or
-        an unknown id, answers 403. A person who has signed up changes their own details.
+        **One's own individual** (the individual of the caller's user account) is the profile
+        (UC-FSA-15, fsa-backend ADR 0021): only `fullName` can be corrected. `contactMedium`
+        answers 400, since the email address and mobile number would need verifying again.
+
+        **Any other individual** is a contact (UC-FSA-13b, ADR 0017). Only the party that created
+        the individual as a contact (`POST /individual`) may: the caller's own individual, or an
+        organization the caller administers. And only while the individual has no user account
+        and is in no other party's contact list. Anyone else, or an unknown id, answers 403.
         `fullName` when given replaces the name. `contactMedium` when given replaces the email
-        address and mobile number; one that isn't given is removed. Every attempt is audited.
+        address and mobile number; one that isn't given is removed.
+
+        Every attempt is audited.
       requestBody:
         required: true
         content:
