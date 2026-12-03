@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.17.0
+  version: 0.18.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1487,10 +1487,15 @@ paths:
     patch:
       tags: [Family]
       operationId: patchPartyGroupMember
-      summary: Change a family member's relationship and validity (UC-FSA-11b)
+      summary: Change or end a family member's membership (UC-FSA-11b, UC-FSA-11c)
       description: |
-        Changes `relationship`, the start and a planned end, which must be in the future: ending
-        the membership now is UC-FSA-11c. What isn't given stays. Only an active member of the
+        Changes `relationship`, the start and a planned end, which must be in the future. What
+        isn't given stays.
+
+        `{"status": "ended"}`, alone, ends the membership now (UC-FSA-11c). It is kept with status
+        `ended` and its end set to now (or to its start, if it hasn't started). When it was the
+        family's last active member, the family ends too. A member may also end their own
+        membership. Only an active member of the
         family may; anyone else, an unknown family and an unknown or ended member answer 403.
         Audited.
       parameters:
@@ -3028,9 +3033,13 @@ components:
 
     PartyGroupMemberUpdate:
       type: object
-      description: At least one of the two.
+      description: At least one of `relationship` and `validFor`, or `status` alone.
       minProperties: 1
       properties:
+        status:
+          type: string
+          enum: [ended]
+          description: Ends the membership now (UC-FSA-11c); given alone.
         relationship:
           $ref: '#/components/schemas/FamilyRelationship'
         validFor:
