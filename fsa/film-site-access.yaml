@@ -1280,7 +1280,10 @@ paths:
       tags: [Party role]
       operationId: listPartyRoleSpecifications
       summary: List the roles an individual can have in an organization (TMF669)
-      description: Global roles only, for now `employee`.
+      description: |
+        The global roles, such as `employee`, and the roles of the tenants of the organizations
+        the caller administers (UC-FSA-21a). A tenant's role names its organization as
+        `relatedParty` with role `owner`; a global role has no `relatedParty`.
       responses:
         '200':
           description: The party role specifications.
@@ -1292,6 +1295,104 @@ paths:
                   $ref: '#/components/schemas/PartyRoleSpecification'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
+    post:
+      tags: [Party role]
+      operationId: createPartyRoleSpecification
+      summary: Add a role for an organization's tenant (UC-FSA-21a)
+      description: |
+        The role belongs to the tenant of the organization given as `relatedParty` with role
+        `owner`, and only that tenant's organizations see it and can give it to a member. Those
+        who administer the organization may, in version 0.3 every member and its contact person;
+        anyone else, and an unknown organization, answers 403. The name is trimmed, 1–100
+        characters, and unique within the tenant together with the global roles, ignoring case.
+        Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyRoleSpecificationCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyRoleSpecification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `partyRoleSpecificationExists`: the tenant or the global roles already have a role with that name.
+            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /partyRoleSpecification/{id}:
+    patch:
+      tags: [Party role]
+      operationId: patchPartyRoleSpecification
+      summary: Change a tenant's role (UC-FSA-21b)
+      description: |
+        Changes the name and/or the description. What isn't given stays. Those who administer
+        an organization in the role's tenant may. A global role, another tenant's role and an
+        unknown id all answer the same 403. Audited.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyRoleSpecificationUpdate'
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyRoleSpecification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`partyRoleSpecificationExists`: the tenant or the global roles already have a role with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Party role]
+      operationId: deletePartyRoleSpecification
+      summary: Delete a tenant's role nobody has had (UC-FSA-21c)
+      description: |
+        Deletes the role. A role that any party role has or has had, also an ended one, can't be
+        deleted, so the history stays readable (product owner, 2026-12-03). Who may is as for
+        changing it. Audited.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`partyRoleSpecificationInUse`: someone has or has had the role.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /partyRole:
     get:
@@ -2750,9 +2851,61 @@ components:
           example: employee
         description:
           type: string
+        relatedParty:
+          type: array
+          description: A tenant's role names its organization with role `owner`. A global role has none.
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         '@type':
           type: string
           enum: [PartyRoleSpecification]
+
+    PartyRoleSpecificationCreate:
+      type: object
+      required: [name, relatedParty]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Actor
+        description:
+          type: string
+          maxLength: 1000
+        relatedParty:
+          type: array
+          description: Exactly one, the organization with role `owner`.
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [role, partyOrPartyRole]
+            properties:
+              role:
+                type: string
+                enum: [owner]
+              partyOrPartyRole:
+                type: object
+                required: [id, '@referredType']
+                properties:
+                  id:
+                    type: string
+                  '@referredType':
+                    type: string
+                    enum: [Organization]
+
+    PartyRoleSpecificationUpdate:
+      type: object
+      description: At least one of `name` and `description`.
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
 
     PartyRoleSpecificationRef:
       type: object
@@ -2791,7 +2944,8 @@ components:
       properties:
         role:
           type: string
-          enum: [organization]
+          enum: [organization, owner]
+          description: '`organization` on a party role; `owner` on a tenant''s party role specification.'
         partyOrPartyRole:
           $ref: '#/components/schemas/PartyRef'
         '@type':
