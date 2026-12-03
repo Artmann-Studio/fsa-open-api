@@ -693,10 +693,11 @@ paths:
     patch:
       tags: [Party]
       operationId: patchIndividual
-      summary: Correct one's own name (UC-FSA-15), or change a contact (UC-FSA-13b)
+      summary: Correct one's own name, date of birth and country (UC-FSA-15), or change a contact (UC-FSA-13b)
       description: |
         **One's own individual** (the individual of the caller's user account) is the profile
-        (UC-FSA-15, fsa-backend ADR 0021): only `fullName` can be corrected. `contactMedium`
+        (UC-FSA-15, fsa-backend ADR 0021): `fullName`, `dateOfBirth` and `countryOfResidence`
+        can be corrected, with the rules of sign-up; what isn't given stays. `contactMedium`
         answers 400, since the email address and mobile number would need verifying again.
 
         **Any other individual** is a contact (UC-FSA-13b, ADR 0017). Only the party that created
@@ -704,7 +705,8 @@ paths:
         organization the caller administers. And only while the individual has no user account
         and is in no other party's contact list. Anyone else, or an unknown id, answers 403.
         `fullName` when given replaces the name. `contactMedium` when given replaces the email
-        address and mobile number; one that isn't given is removed.
+        address and mobile number; one that isn't given is removed. `dateOfBirth` or
+        `countryOfResidence` answers 400.
 
         Every attempt is audited.
       requestBody:
@@ -1841,7 +1843,7 @@ components:
           description: |
             ISO 8601 date, not in the future and not before 1900. Required when `partyType` is `individual`
             (ADR 0001, changed 2026-11-30); used only to know whether the person is under 18
-            or under 13. Never returned.
+            or under 13. Returned only in the person's own profile (fsa-backend ADR 0021).
         countryOfResidence:
           type: string
           pattern: '^[A-Z]{2}$'
@@ -1869,7 +1871,7 @@ components:
               description: |
                 ISO 8601 date, not in the future and not before 1900. Mandatory for an individual
                 (ADR 0001, changed 2026-11-30); used only to know whether the person is under 18
-                or under 13. Never returned.
+                or under 13. Returned only in the person's own profile (fsa-backend ADR 0021).
             countryOfResidence:
               type: string
               pattern: '^[A-Z]{2}$'
@@ -1924,6 +1926,16 @@ components:
             Only from `GET /individual/{id}` and `GET /userAccount/{id}`.
           items:
             $ref: '#/components/schemas/RelatedParty'
+        dateOfBirth:
+          type: string
+          format: date
+          description: |
+            ISO 8601. Only in the person's own profile, `GET /userAccount/{id}` and the answer to
+            `PATCH /individual/{id}` on one's own individual; never in a contact list (ADR 0021).
+        countryOfResidence:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: ISO 3166-1 alpha-2. Only in the person's own profile, as `dateOfBirth`.
         '@type':
           type: string
           enum: [Individual]
@@ -3111,7 +3123,9 @@ components:
 
     IndividualUpdate:
       type: object
-      description: At least one of the two.
+      description: |
+        At least one property. For one's own individual (UC-FSA-15): `fullName`, `dateOfBirth`
+        and `countryOfResidence`. For a contact (UC-FSA-13b): `fullName` and `contactMedium`.
       minProperties: 1
       properties:
         fullName:
@@ -3121,9 +3135,16 @@ components:
         contactMedium:
           type: array
           maxItems: 2
-          description: Replaces the email address and mobile number; at most one of each.
+          description: Replaces the email address and mobile number; at most one of each. Contacts only.
           items:
             $ref: '#/components/schemas/ContactMedium'
+        dateOfBirth:
+          type: string
+          format: date
+          description: ISO 8601, not in the future and not before 1900. One's own individual only.
+        countryOfResidence:
+          type: string
+          description: ISO 3166-1 alpha-2 in upper case, for example `SE`. One's own individual only.
 
     PartyRoleUpdate:
       type: object
