@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.16.0
+  version: 0.17.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1482,6 +1482,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /partyGroup/{id}/member/{memberId}:
+    patch:
+      tags: [Family]
+      operationId: patchPartyGroupMember
+      summary: Change a family member's relationship and validity (UC-FSA-11b)
+      description: |
+        Changes `relationship`, the start and a planned end, which must be in the future: ending
+        the membership now is UC-FSA-11c. What isn't given stays. Only an active member of the
+        family may; anyone else, an unknown family and an unknown or ended member answer 403.
+        Audited.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyGroupMemberUpdate'
+      responses:
+        '200':
+          description: Changed; the family with its members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
 components:
   securitySchemes:
@@ -2988,3 +3025,21 @@ components:
               type: string
         relationship:
           $ref: '#/components/schemas/FamilyRelationship'
+
+    PartyGroupMemberUpdate:
+      type: object
+      description: At least one of the two.
+      minProperties: 1
+      properties:
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        validFor:
+          type: object
+          properties:
+            startDateTime:
+              type: string
+              format: date-time
+            endDateTime:
+              type: string
+              format: date-time
+              description: A planned end, in the future.
