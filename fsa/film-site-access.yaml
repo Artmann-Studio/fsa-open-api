@@ -897,7 +897,9 @@ paths:
       tags: [Customer]
       operationId: listCustomers
       summary: List customers, newest first (UC-FSA-33a)
-      description: Only a user account with the CustomerAdministrator system role. Everyone else gets 403.
+      description: |
+        Only a user account with the CustomerAdministrator system role. Everyone else gets 403.
+        Without `status`, declined customers are left out: they are kept but not listed.
       parameters:
         - name: status
           in: query
@@ -946,7 +948,8 @@ paths:
       description: |
         On a pending customer both are required, and saving sets the customer up: a tenant,
         Administrator for the contact person, and one service per specification. On an
-        active customer only the CRM customer id can change.
+        active customer only the CRM customer id can change. `status: declined`, on its own,
+        declines a pending customer instead.
       requestBody:
         required: true
         content:
@@ -967,7 +970,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`emailNotVerified` or `crmCustomerIdInUse`.'
+          description: '`emailNotVerified`, `crmCustomerIdInUse`, or `customerNotPending` when declining a customer that isn''t pending.'
           content:
             application/json:
               schema:
@@ -2028,7 +2031,11 @@ components:
 
     CustomerStatusValue:
       type: string
-      enum: [pendingVerification, pending, active]
+      enum: [pendingVerification, pending, active, declined]
+      description: |
+        `declined`: Film Site Access declined the pending customer (product owner, 2026-12-04).
+        It isn't set up and isn't listed unless asked for, but it is kept, and so is the
+        organization number.
 
     CustomerStatus:
       type: object
@@ -2429,6 +2436,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ServiceSpecificationRef'
+        status:
+          type: string
+          enum: [declined]
+          description: Declines a pending customer. Sent alone, without externalReference or serviceSpecification.
 
     Service:
       type: object
