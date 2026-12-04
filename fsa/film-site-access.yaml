@@ -128,8 +128,9 @@ paths:
           description: |
             `contactMediumInUse` or `organizationInUse`: already signed up. An organization whose
             contact person hasn't verified the email address yet isn't in use: signing it up
-            again replaces that sign-up, and the code goes to the new address (fsa-backend
-            ADR 0022). `contactPersonHasUserAccount`: sign in first.
+            again replaces that sign-up, also when signed in (fsa-backend ADR 0022). The code goes
+            to the new address; signed in, none is needed. `contactPersonHasUserAccount`: sign in
+            first.
           content:
             application/json:
               schema:
