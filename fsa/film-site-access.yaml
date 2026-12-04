@@ -125,7 +125,11 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: '`contactMediumInUse` or `organizationInUse`: already signed up. `contactPersonHasUserAccount`: sign in first.'
+          description: |
+            `contactMediumInUse` or `organizationInUse`: already signed up. An organization whose
+            contact person hasn't verified the email address yet isn't in use: signing it up
+            again replaces that sign-up, and the code goes to the new address (fsa-backend
+            ADR 0022). `contactPersonHasUserAccount`: sign in first.
           content:
             application/json:
               schema:
