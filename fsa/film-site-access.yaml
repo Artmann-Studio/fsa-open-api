@@ -1630,12 +1630,12 @@ paths:
         No user account is created, and an import never ends a role.
 
         With `dryRun: true` nothing is stored, and the answer says for every row what would
-        happen: the app's preview. Without it the valid rows are stored, each on its own; a
+        happen: the app's preview. Without it the valid rows are stored, each as by hand; a
         rejected row doesn't stop the others.
 
         Only an hr administrator of the organization may import (system role
         `hrAdministrator` in the organization's tenant). Anyone else, and an unknown
-        organization, answers 403. Every import is audited, and each stored row as the manual
+        organization, answers 403 (`importAccessDenied`). Every import is audited, and each stored row as the manual
         action, with ids and no names or email addresses. The file isn't stored.
 
         The CSV file: UTF-8, a header row, comma or semicolon as separator, at most 1,000 rows.
@@ -1667,12 +1667,6 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '409':
-          description: '`organizationHasNoTenant`: the organization''s customer isn''t set up yet.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
   /partyGroup:
     get:
@@ -3479,7 +3473,7 @@ components:
       properties:
         rowNumber:
           type: integer
-          description: The row's number in the file, the header row being 1.
+          description: The row's line in the file, from 1; the header row is usually 1.
         email:
           type: string
           description: The row's email address, as given.
