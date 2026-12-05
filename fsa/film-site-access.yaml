@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.19.0
+  version: 0.20.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -638,6 +638,55 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Location]
+      operationId: createGeographicSite
+      summary: Add a location (UC-FSA-7a, TMF674)
+      description: |
+        A new location for the organization given as `relatedParty` with role `owner`, at the top
+        or inside one of its locations (`siteRelationship` with `relationshipType` `parent`). A
+        sub-location is added the same way, after the location it belongs to. `place` holds at most
+        one street address (TMF673) and one point (TMF675). The address is stored once and shared
+        with other locations that have the same address; its `geographicSubAddress`, such as a
+        building or a stage, is the location's own.
+
+        Those who administer the organization may, in version 0.4 its members and its contact
+        person; anyone else, and an unknown organization, answers 403. The name is trimmed,
+        1–200 characters, and unique, ignoring case, among the locations with the same parent.
+        Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeographicSiteCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicSite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `geographicSiteExists`: the parent, or the organization's top locations, already have one with that name.
+            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`parentGeographicSiteNotFound`: the parent isn''t one of the organization''s locations.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individual:
     get:
@@ -2399,9 +2448,9 @@ components:
           enum: [active]
         place:
           type: array
-          description: Where the location is. Left out when it has no geographic location.
+          description: Where the location is, the street address first. Left out when there is nothing.
           items:
-            $ref: '#/components/schemas/GeographicLocation'
+            $ref: '#/components/schemas/GeographicPlace'
         siteRelationship:
           type: array
           description: The location that contains this one. Left out for a top location.
@@ -2418,6 +2467,119 @@ components:
         '@type':
           type: string
           enum: [GeographicSite]
+
+    GeographicSiteCreate:
+      type: object
+      required: [name, relatedParty]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Krapperup
+        description:
+          type: string
+          maxLength: 1000
+        place:
+          type: array
+          description: At most one GeographicAddress and one GeographicLocation.
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/GeographicPlace'
+        siteRelationship:
+          type: array
+          description: The location that contains the new one.
+          maxItems: 1
+          items:
+            type: object
+            required: [id, relationshipType]
+            properties:
+              id:
+                type: string
+              relationshipType:
+                type: string
+                enum: [parent]
+        relatedParty:
+          type: array
+          description: Exactly one, the organization with role `owner`.
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [role, partyOrPartyRole]
+            properties:
+              role:
+                type: string
+                enum: [owner]
+              partyOrPartyRole:
+                type: object
+                required: [id, '@referredType']
+                properties:
+                  id:
+                    type: string
+                  '@referredType':
+                    type: string
+                    enum: [Organization]
+
+    GeographicPlace:
+      description: TMF674 PlaceRefOrValue by value, told apart by `@type`.
+      oneOf:
+        - $ref: '#/components/schemas/GeographicAddress'
+        - $ref: '#/components/schemas/GeographicLocation'
+      discriminator:
+        propertyName: '@type'
+        mapping:
+          GeographicAddress: '#/components/schemas/GeographicAddress'
+          GeographicLocation: '#/components/schemas/GeographicLocation'
+
+    GeographicAddress:
+      type: object
+      description: |
+        TMF673 GeographicAddress. The street name holds the number too. In a response `id` is the
+        location's own reference to the shared address.
+      required: [streetName, country, '@type']
+      properties:
+        id:
+          type: string
+          readOnly: true
+        streetName:
+          type: string
+          maxLength: 200
+          example: Krapperups gods 1
+        postcode:
+          type: string
+          maxLength: 20
+        city:
+          type: string
+          maxLength: 100
+        stateOrProvince:
+          type: string
+          maxLength: 100
+        country:
+          type: string
+          description: ISO 3166-1 alpha-2 in a response. A request may also give the English name.
+          example: SE
+        geographicSubAddress:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/GeographicSubAddress'
+        '@type':
+          type: string
+          enum: [GeographicAddress]
+
+    GeographicSubAddress:
+      type: object
+      description: TMF673. A part of the address, such as a building or a stage.
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          example: Stage 2
+        '@type':
+          type: string
+          enum: [GeographicSubAddress]
 
     GeographicSiteRelationship:
       type: object
@@ -2438,10 +2600,11 @@ components:
       description: |
         TMF675 GeographicLocation: one point, WGS 84. The coordinates are numbers, not the strings
         of TMF675, like the positions elsewhere in this API.
-      required: [id, geometryType, spatialRef, geometry, '@type']
+      required: [geometry, '@type']
       properties:
         id:
           type: string
+          readOnly: true
         name:
           type: string
           maxLength: 200
