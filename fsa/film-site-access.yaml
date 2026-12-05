@@ -452,6 +452,69 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /userAccount/{id}/systemRole:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Authentication]
+      operationId: createUserAccountSystemRole
+      summary: Grant the hr administrator to a user account (fsa-backend ADR 0023)
+      description: |
+        Only `hrAdministrator` can be granted this way. The organization's Administrator grants
+        it, to a user account of a member of the organization in the organization's tenant;
+        until members' user accounts can be linked to the organization, in practice the
+        Administrator's own. Anyone else, and an unknown user account, answers 403. Granting a
+        role the user account already has answers 204 too. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemRoleCreate'
+      responses:
+        '204':
+          description: The user account has the system role.
+        '400':
+          description: '`invalidSystemRole`: not a system role that can be granted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /userAccount/{id}/systemRole/{name}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [hrAdministrator]
+    delete:
+      tags: [Authentication]
+      operationId: deleteUserAccountSystemRole
+      summary: Remove the hr administrator from a user account (fsa-backend ADR 0023)
+      description: |
+        Removes the association; the user account stays. The same rules as granting. Removing
+        a role the user account doesn't have answers 204 too. Audited.
+      responses:
+        '204':
+          description: The user account doesn't have the system role.
+        '400':
+          description: '`invalidSystemRole`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /emergency:
     get:
       tags: [Emergency]
@@ -1556,14 +1619,15 @@ paths:
       operationId: createIndividualImport
       summary: Import individuals into an organization from a CSV file (UC-FSA-37a)
       description: |
-        Each row is one individual in the organization, matched by email address within the
-        organization (fsa-backend ADR 0023, product owner 2026-12-05). A row that matches
-        nobody creates the individual in the organization's contact list (as UC-FSA-13a) and
-        gives them the role (as UC-FSA-10a). A row that matches updates the name and mobile
-        number (as UC-FSA-13b) and adds the role if the individual doesn't have it. When the
-        organization may not change the individual (it has a user account, or someone else
-        added it), only the role is added (`roleOnly`). No user account is created, and an
-        import never ends a role.
+        Each row is one individual in the organization, found by email address (fsa-backend
+        ADR 0023, product owner 2026-12-05). A row that matches nobody creates the individual
+        in the organization's contact list (as UC-FSA-13a) and gives them the role (as
+        UC-FSA-10a). A row that matches updates the name and mobile number (as UC-FSA-13b),
+        puts the individual in the contact list if missing, and adds the role if the
+        individual doesn't have it; an empty `mobile` keeps the mobile number. When the name
+        or mobile number differs but the organization may not change the individual (it has
+        a user account, or someone else added it), they are left as they are (`roleOnly`).
+        No user account is created, and an import never ends a role.
 
         With `dryRun: true` nothing is stored, and the answer says for every row what would
         happen: the app's preview. Without it the valid rows are stored, each on its own; a
@@ -2073,7 +2137,9 @@ components:
           description: The normalized email address.
         systemRole:
           type: array
-          description: Granted only by the backend, for example `administrator`.
+          description: |
+            For example `administrator`. Granted by the backend, except `hrAdministrator`, which
+            the organization's Administrator grants (fsa-backend ADR 0023).
           items:
             type: string
         digitalIdentity:
@@ -2094,6 +2160,14 @@ components:
         '@type':
           type: string
           enum: [UserAccount]
+
+    SystemRoleCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          enum: [hrAdministrator]
 
     CustomerStatusValue:
       type: string
@@ -3394,9 +3468,10 @@ components:
       enum: [create, update, roleOnly, unchanged, rejected]
       description: |
         What happens, or happened, to the row. `create`: a new individual in the
-        organization. `update`: name or mobile number changed, the role added if missing.
-        `roleOnly`: only the role added; the organization may not change this individual.
-        `unchanged`: nothing to do. `rejected`: see `error`.
+        organization. `update`: the name or mobile number changed, or the individual put in
+        the contact list or given the role. `roleOnly`: the name or mobile number differs but
+        the organization may not change this individual, so they are left; the contact list
+        and the role as for `update`. `unchanged`: nothing to do. `rejected`: see `error`.
 
     IndividualImportRow:
       type: object
