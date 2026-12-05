@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.18.0
+  version: 0.19.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -12,7 +12,8 @@ info:
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014) and an
-    individual in an organization (0016) and each party's contact list (0017).
+    individual in an organization (0016), each party's contact list (0017) and importing
+    individuals into an organization (0023).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -56,6 +57,11 @@ tags:
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
       individual belongs to the organization; the role is in the organization's tenant.
+  - name: Import
+    description: |
+      Import individuals into an organization from a CSV file (UC-FSA-37a, fsa-backend ADR
+      0023). TMF632 has no import; the resource follows TM Forum's ImportJob pattern (TMF620,
+      TMF633, TMF634), with the content in the request and a synchronous answer.
 security:
   - bearerAuth: []
 
@@ -1539,6 +1545,66 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: '`unknownPartyRoleSpecification`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /individualImport:
+    post:
+      tags: [Import]
+      operationId: createIndividualImport
+      summary: Import individuals into an organization from a CSV file (UC-FSA-37a)
+      description: |
+        Each row is one individual in the organization, matched by email address within the
+        organization (fsa-backend ADR 0023, product owner 2026-12-05). A row that matches
+        nobody creates the individual in the organization's contact list (as UC-FSA-13a) and
+        gives them the role (as UC-FSA-10a). A row that matches updates the name and mobile
+        number (as UC-FSA-13b) and adds the role if the individual doesn't have it. When the
+        organization may not change the individual (it has a user account, or someone else
+        added it), only the role is added (`roleOnly`). No user account is created, and an
+        import never ends a role.
+
+        With `dryRun: true` nothing is stored, and the answer says for every row what would
+        happen: the app's preview. Without it the valid rows are stored, each on its own; a
+        rejected row doesn't stop the others.
+
+        Only an hr administrator of the organization may import (system role
+        `hrAdministrator` in the organization's tenant). Anyone else, and an unknown
+        organization, answers 403. Every import is audited, and each stored row as the manual
+        action, with ids and no names or email addresses. The file isn't stored.
+
+        The CSV file: UTF-8, a header row, comma or semicolon as separator, at most 1,000 rows.
+        Columns `fullName` and `email` are required, `mobile` and `role` optional. `role` is the
+        name of a party role specification available to the organization; empty means
+        `employee`. Other columns are refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndividualImportCreate'
+      responses:
+        '200':
+          description: The result for every row, checked (`dryRun`) or stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndividualImport'
+        '400':
+          description: |
+            `invalidImport`: the file can't be read as a whole, for example no header row,
+            a missing or unknown column, no rows or more than 1,000.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`organizationHasNoTenant`: the organization''s customer isn''t set up yet.'
           content:
             application/json:
               schema:
@@ -3284,3 +3350,98 @@ components:
               type: string
               format: date-time
               description: A planned end, in the future.
+
+    # MARK: Import individuals (UC-FSA-37a, fsa-backend ADR 0023)
+
+    IndividualImportCreate:
+      type: object
+      required: [relatedParty, contentType, content]
+      properties:
+        relatedParty:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: The organization the individuals are imported into.
+          items:
+            type: object
+            required: [role, partyOrPartyRole]
+            properties:
+              role:
+                type: string
+                enum: [organization]
+              partyOrPartyRole:
+                type: object
+                required: [id, '@referredType']
+                properties:
+                  id:
+                    type: string
+                  '@referredType':
+                    type: string
+                    enum: [Organization]
+        contentType:
+          type: string
+          enum: [text/csv]
+        content:
+          type: string
+          description: The file's text.
+        dryRun:
+          type: boolean
+          default: false
+          description: True to check every row and store nothing.
+
+    IndividualImportOutcome:
+      type: string
+      enum: [create, update, roleOnly, unchanged, rejected]
+      description: |
+        What happens, or happened, to the row. `create`: a new individual in the
+        organization. `update`: name or mobile number changed, the role added if missing.
+        `roleOnly`: only the role added; the organization may not change this individual.
+        `unchanged`: nothing to do. `rejected`: see `error`.
+
+    IndividualImportRow:
+      type: object
+      required: [rowNumber, outcome]
+      properties:
+        rowNumber:
+          type: integer
+          description: The row's number in the file, the header row being 1.
+        email:
+          type: string
+          description: The row's email address, as given.
+        outcome:
+          $ref: '#/components/schemas/IndividualImportOutcome'
+        engagedParty:
+          allOf:
+            - $ref: '#/components/schemas/PartyRef'
+          description: The individual, when stored, or when it exists and the row isn't rejected.
+        error:
+          type: array
+          items:
+            type: string
+          description: Why the row is rejected, text that can be shown to the person.
+
+    IndividualImport:
+      type: object
+      required: [status, dryRun, rowResult, '@type']
+      properties:
+        status:
+          type: string
+          enum: [validated, succeeded]
+          description: '`validated` after a dry run, `succeeded` when the valid rows are stored.'
+        dryRun:
+          type: boolean
+        completionDate:
+          type: string
+          format: date-time
+        relatedParty:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
+          description: The organization.
+        rowResult:
+          type: array
+          items:
+            $ref: '#/components/schemas/IndividualImportRow'
+        '@type':
+          type: string
+          enum: [IndividualImport]
