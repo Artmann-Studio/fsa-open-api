@@ -10,6 +10,11 @@ Locations: a film site, a studio lot, a stage, with their addresses and opening 
 
 Information objects in Encyclopedia Galactica (ID in brackets): Place (49), GeographicSite (102), GeographicalPlace (99), GeographiclLocation (98).
 
+In use: `GET /v1/geographicSite` in `fsa/film-site-access.yaml` lists locations (UC-FSA-2,
+fsa-backend ADR 0023). A Place is a GeographicSite; its parent is a `siteRelationship` with
+`relationshipType` `parent`, and its geographic locations are in `place`, shaped as TMF675
+GeographicLocation.
+
 ## Resources and operations
 
 | Resource | Operations |
