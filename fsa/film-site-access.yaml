@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.18.0
+  version: 0.19.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -12,7 +12,8 @@ info:
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014) and an
-    individual in an organization (0016) and each party's contact list (0017).
+    individual in an organization (0016) and each party's contact list (0017). Data quality
+    follows studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -52,6 +53,12 @@ tags:
       contact lists (ADR 0017). An individual is read with the organizations they belong to (ADR 0016).
   - name: Family
     description: Families and their members (UC-FSA-11a, fsa-backend ADR 0019). No TM Forum Open API covers a party group.
+  - name: Data quality
+    description: |
+      The current measure of a quality rule in the Encyclopedia Galactica, measured on request
+      from FSA's own data (studio-data-quality design 0.2, ADR 0003). Counts only: never an
+      individual, a name, a contact medium or an id. Not used by the app. Thresholds, alarms
+      and history belong to the Encyclopedia Galactica and central reporting, not to FSA.
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
@@ -1671,6 +1678,53 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /qualityRule/{id}/metricMeasure:
+    get:
+      tags: [Data quality]
+      operationId: measureQualityRule
+      summary: Measure a quality rule now and return the counts
+      description: |
+        Each call measures anew from the current data; nothing is stored. The database is
+        only read. Only quality rules FSA has a measurement for are known; today quality
+        rule 214, *Individual Contact Information Completeness* (business rule 198): an
+        Individual passes when it has at least one contact medium of type email or mobile
+        whose value isn't blank after trimming. The format isn't checked. Every contact
+        medium counts as active, since FSA keeps no validity for them.
+
+        Needs the permission `readDataQuality`, assigned in tenant 0. Audited.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The quality rule's ID in the Encyclopedia Galactica, for example `214`.
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: false
+          description: The population measured. Only `fsa`, every individual in Film Site Access.
+          schema:
+            type: string
+            enum: [fsa]
+            default: fsa
+      responses:
+        '200':
+          description: Measured. A population of 0 gives `notApplicable` and no value, not 100 %.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricMeasure'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: "`measurementUnavailable`: the measurement couldn't be completed, for example the database didn't answer in time. A failure to measure, not a rule violation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3284,3 +3338,62 @@ components:
               type: string
               format: date-time
               description: A planned end, in the future.
+
+    # MARK: Data quality
+
+    MetricMeasure:
+      type: object
+      description: |
+        A quality rule measured at one moment: counts only. `passed + failed = total`. The
+        value is `100 × passed / total`, left out when `status` is `notApplicable`.
+      required: ['@type', qualityRule, businessRule, informationObject, scope, measuredDateTime, status, total, passed, failed, unit]
+      properties:
+        '@type':
+          type: string
+          enum: [MetricMeasure]
+        qualityRule:
+          $ref: '#/components/schemas/EncyclopediaGalacticaRef'
+        businessRule:
+          $ref: '#/components/schemas/EncyclopediaGalacticaRef'
+        informationObject:
+          type: string
+          description: The information object measured, for example `Individual`.
+        scope:
+          type: string
+          enum: [fsa]
+        measuredDateTime:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [completed, notApplicable]
+          description: '`notApplicable` when the population is empty.'
+        total:
+          type: integer
+          minimum: 0
+        passed:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        value:
+          type: number
+          minimum: 0
+          maximum: 100
+        unit:
+          type: string
+          enum: [percent]
+
+    EncyclopediaGalacticaRef:
+      type: object
+      description: A rule in the Encyclopedia Galactica, by its ID there.
+      required: [id, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        '@referredType':
+          type: string
+          enum: [QualityRule, BusinessRule]
