@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.19.0
+  version: 0.20.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -13,7 +13,8 @@ info:
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014) and an
     individual in an organization (0016), each party's contact list (0017) and importing
-    individuals into an organization (0023).
+    individuals into an organization (0025). Data quality follows studio-data-quality ADR 0003
+    and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -53,6 +54,12 @@ tags:
       contact lists (ADR 0017). An individual is read with the organizations they belong to (ADR 0016).
   - name: Family
     description: Families and their members (UC-FSA-11a, fsa-backend ADR 0019). No TM Forum Open API covers a party group.
+  - name: Data quality
+    description: |
+      The current measure of a quality rule in the Encyclopedia Galactica, measured on request
+      from FSA's own data (studio-data-quality design 0.2, ADR 0003). Counts only: never an
+      individual, a name, a contact medium or an id. Not used by the app. Thresholds, alarms
+      and history belong to the Encyclopedia Galactica and central reporting, not to FSA.
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
@@ -60,7 +67,7 @@ tags:
   - name: Import
     description: |
       Import individuals into an organization from a CSV file (UC-FSA-37a, fsa-backend ADR
-      0023). TMF632 has no import; the resource follows TM Forum's ImportJob pattern (TMF620,
+      0025). TMF632 has no import; the resource follows TM Forum's ImportJob pattern (TMF620,
       TMF633, TMF634), with the content in the request and a synchronous answer.
 security:
   - bearerAuth: []
@@ -458,7 +465,7 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant the hr administrator to a user account (fsa-backend ADR 0023)
+      summary: Grant the hr administrator to a user account (fsa-backend ADR 0025)
       description: |
         Only `hrAdministrator` can be granted this way. The organization's Administrator grants
         it, to a user account of a member of the organization in the organization's tenant;
@@ -497,7 +504,7 @@ paths:
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove the hr administrator from a user account (fsa-backend ADR 0023)
+      summary: Remove the hr administrator from a user account (fsa-backend ADR 0025)
       description: |
         Removes the association; the user account stays. The same rules as granting. Removing
         a role the user account doesn't have answers 204 too. Audited.
@@ -1620,7 +1627,7 @@ paths:
       summary: Import individuals into an organization from a CSV file (UC-FSA-37a)
       description: |
         Each row is one individual in the organization, found by email address (fsa-backend
-        ADR 0023, product owner 2026-12-05). A row that matches nobody creates the individual
+        ADR 0025, product owner 2026-12-05). A row that matches nobody creates the individual
         in the organization's contact list (as UC-FSA-13a) and gives them the role (as
         UC-FSA-10a). A row that matches updates the name and mobile number (as UC-FSA-13b),
         puts the individual in the contact list if missing, and adds the role if the
@@ -1794,6 +1801,53 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /qualityRule/{id}/metricMeasure:
+    get:
+      tags: [Data quality]
+      operationId: measureQualityRule
+      summary: Measure a quality rule now and return the counts
+      description: |
+        Each call measures anew from the current data; nothing is stored. The database is
+        only read. Only quality rules FSA has a measurement for are known; today quality
+        rule 214, *Individual Contact Information Completeness* (business rule 198): an
+        Individual passes when it has at least one contact medium of type email or mobile
+        whose value isn't blank after trimming. The format isn't checked. Every contact
+        medium counts as active, since FSA keeps no validity for them.
+
+        Needs the permission `readDataQuality`, assigned in tenant 0. Audited.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The quality rule's ID in the Encyclopedia Galactica, for example `214`.
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: false
+          description: The population measured. Only `fsa`, every individual in Film Site Access.
+          schema:
+            type: string
+            enum: [fsa]
+            default: fsa
+      responses:
+        '200':
+          description: Measured. A population of 0 gives `notApplicable` and no value, not 100 %.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricMeasure'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: "`measurementUnavailable`: the measurement couldn't be completed, for example the database didn't answer in time. A failure to measure, not a rule violation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
 components:
   securitySchemes:
@@ -2133,7 +2187,7 @@ components:
           type: array
           description: |
             For example `administrator`. Granted by the backend, except `hrAdministrator`, which
-            the organization's Administrator grants (fsa-backend ADR 0023).
+            the organization's Administrator grants (fsa-backend ADR 0025).
           items:
             type: string
         digitalIdentity:
@@ -3419,7 +3473,7 @@ components:
               format: date-time
               description: A planned end, in the future.
 
-    # MARK: Import individuals (UC-FSA-37a, fsa-backend ADR 0023)
+    # MARK: Import individuals (UC-FSA-37a, fsa-backend ADR 0025)
 
     IndividualImportCreate:
       type: object
@@ -3514,3 +3568,62 @@ components:
         '@type':
           type: string
           enum: [IndividualImport]
+
+    # MARK: Data quality
+
+    MetricMeasure:
+      type: object
+      description: |
+        A quality rule measured at one moment: counts only. `passed + failed = total`. The
+        value is `100 × passed / total`, left out when `status` is `notApplicable`.
+      required: ['@type', qualityRule, businessRule, informationObject, scope, measuredDateTime, status, total, passed, failed, unit]
+      properties:
+        '@type':
+          type: string
+          enum: [MetricMeasure]
+        qualityRule:
+          $ref: '#/components/schemas/EncyclopediaGalacticaRef'
+        businessRule:
+          $ref: '#/components/schemas/EncyclopediaGalacticaRef'
+        informationObject:
+          type: string
+          description: The information object measured, for example `Individual`.
+        scope:
+          type: string
+          enum: [fsa]
+        measuredDateTime:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [completed, notApplicable]
+          description: '`notApplicable` when the population is empty.'
+        total:
+          type: integer
+          minimum: 0
+        passed:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        value:
+          type: number
+          minimum: 0
+          maximum: 100
+        unit:
+          type: string
+          enum: [percent]
+
+    EncyclopediaGalacticaRef:
+      type: object
+      description: A rule in the Encyclopedia Galactica, by its ID there.
+      required: [id, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        '@referredType':
+          type: string
+          enum: [QualityRule, BusinessRule]
