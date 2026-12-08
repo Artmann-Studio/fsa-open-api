@@ -61,7 +61,8 @@ dotnet build generated/Tmf674.Server/src/Org.OpenAPITools
 
 `fsa/film-site-access.yaml` (OpenAPI 3.0.3) defines the API that Film Site Access defines
 itself, where no TM Forum Open API covers the resource: sign-up, email verification, login
-and logout, emergencies, a location's emergency area, and customer onboarding. Film Site Access uses a TM Forum Open API wherever one
+and logout, emergencies, a location's emergency area, customer onboarding, and the current measure of a
+data quality rule. Film Site Access uses a TM Forum Open API wherever one
 fits, so a resource belongs here only when no API in [`tmf`](tmf/README.md) covers it. It follows
 TM Forum conventions (`@type`, `@referredType`, the TM Forum `Error`). The decisions behind
 it are the ADRs in fsa-backend, `doc/decisions`.
