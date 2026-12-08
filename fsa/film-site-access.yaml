@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.20.0
+  version: 0.21.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -11,10 +11,10 @@ info:
     sign-up (ADR 0001, 0004), authentication levels and step-up (0002), emergencies (0003),
     digital identities (0005), customer onboarding (0006), login with password (0007),
     specifications and permissions (0008), emergencies at a position (0009),
-    environments and client authentication (0010), staying signed in (0014) and an
-    individual in an organization (0016), each party's contact list (0017) and importing
-    individuals into an organization (0025). Data quality follows studio-data-quality ADR 0003
-    and design 0.2: FSA measures and returns counts.
+    environments and client authentication (0010), staying signed in (0014), an
+    individual in an organization (0016), each party's contact list (0017), importing
+    individuals into an organization (0025) and adding a location (0026). Data quality follows
+    studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -37,7 +37,9 @@ tags:
   - name: Emergency
     description: Declaring and ending an emergency at a location (UC-FSA-32a, UC-FSA-32c)
   - name: Location
-    description: The emergency area of a location
+    description: |
+      Locations and sub-locations as TMF674 GeographicSite: add (UC-FSA-7a) and read
+      (fsa-backend ADR 0026), and a location's emergency area.
   - name: Specification
     description: Reference data that describes what can exist, kept in configuration (ADR 0008). Not shown as an area of the app.
   - name: Permission
@@ -465,9 +467,9 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant the hr administrator to a user account (fsa-backend ADR 0025)
+      summary: Grant the hr administrator or workplace administrator to a user account (fsa-backend ADR 0025, 0026)
       description: |
-        Only `hrAdministrator` can be granted this way. The organization's Administrator grants
+        Only `hrAdministrator` and `workplaceAdministrator` can be granted this way. The organization's Administrator grants
         it, to a user account of a member of the organization in the organization's tenant;
         until members' user accounts can be linked to the organization, in practice the
         Administrator's own. Anyone else, and an unknown user account, answers 403. Granting a
@@ -500,11 +502,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [hrAdministrator]
+          enum: [hrAdministrator, workplaceAdministrator]
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove the hr administrator from a user account (fsa-backend ADR 0025)
+      summary: Remove the hr administrator or workplace administrator from a user account (fsa-backend ADR 0025, 0026)
       description: |
         Removes the association; the user account stays. The same rules as granting. Removing
         a role the user account doesn't have answers 204 too. Audited.
@@ -685,6 +687,100 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /geographicSite:
+    get:
+      tags: [Location]
+      operationId: listGeographicSites
+      summary: List the locations the caller administers (TMF674, fsa-backend ADR 0026)
+      description: |
+        In version 0.4, the locations and sub-locations in the tenants where the caller is
+        Administrator or workplace administrator. Each names its parent and children in
+        `siteRelationship`. Who else may see a location, for example someone with access to it,
+        is UC-FSA-2 and its own decision.
+      responses:
+        '200':
+          description: The locations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GeographicSite'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+    post:
+      tags: [Location]
+      operationId: createGeographicSite
+      summary: Add a location or a sub-location (UC-FSA-7a, TMF674)
+      description: |
+        A location at the top level names its organization as `relatedParty` with role `owner`
+        and needs an address or a position (business rule 181). A sub-location names its parent
+        in `siteRelationship` and gets the parent's organization and tenant; it may have neither
+        address nor position and inherits them (rules 179, 182).
+
+        Only a workplace administrator in the organization's tenant may add a location.
+        Anyone else, an unknown organization, and a parent that is unknown or in another tenant
+        answer the same 403, so the answer doesn't reveal which locations exist.
+
+        The name is trimmed, 1–255 characters, and unique under the same parent within the
+        tenant, ignoring case and accents (the business key, ADR 0026). An address that already
+        exists is reused rather than stored again (rule 190). Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeographicSiteCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicSite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `placeExists`: the parent, or the top level of the tenant, already has a location with that name.
+            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: |
+            `placeNeedsAddressOrPosition`: a top-level location without an address or a position.
+            `ownerDiffersFromParent`: a sub-location names an owner other than its parent's.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /geographicSite/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Location]
+      operationId: retrieveGeographicSite
+      summary: Read one location (TMF674)
+      description: The same visibility as the list. Any other id answers 403.
+      responses:
+        '200':
+          description: The location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicSite'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /individual:
     get:
@@ -2186,8 +2282,9 @@ components:
         systemRole:
           type: array
           description: |
-            For example `administrator`. Granted by the backend, except `hrAdministrator`, which
-            the organization's Administrator grants (fsa-backend ADR 0025).
+            For example `administrator`. Granted by the backend, except `hrAdministrator` and
+            `workplaceAdministrator`, which the organization's Administrator grants (fsa-backend
+            ADR 0025, 0026).
           items:
             type: string
         digitalIdentity:
@@ -2215,7 +2312,7 @@ components:
       properties:
         name:
           type: string
-          enum: [hrAdministrator]
+          enum: [hrAdministrator, workplaceAdministrator]
 
     CustomerStatusValue:
       type: string
@@ -2536,6 +2633,179 @@ components:
         source:
           type: string
           enum: [address, manual]
+
+    GeographicSite:
+      type: object
+      description: |
+        A location or sub-location: the information object Place (TMF674 GeographicSite,
+        fsa-backend ADR 0026). Site, set, building, floor and room are all locations
+        (business rule 184).
+      required: [id, name, relatedParty, siteRelationship, place, '@type']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          example: Stables
+        description:
+          type: string
+        relatedParty:
+          type: array
+          description: Exactly one, the organization that manages the location, with role `owner` (rule 177).
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
+        siteRelationship:
+          type: array
+          description: The parent, for a sub-location, and the children. Empty for a top-level location without sub-locations.
+          items:
+            $ref: '#/components/schemas/GeographicSiteRelationship'
+        place:
+          type: array
+          description: |
+            The location's own valid address and position, at most one of each. An inherited
+            address or position isn't repeated here; the client takes it from the nearest
+            ancestor that has one (rules 179, 182).
+          items:
+            $ref: '#/components/schemas/GeographicSitePlace'
+        '@type':
+          type: string
+          enum: [GeographicSite]
+
+    GeographicSiteCreate:
+      type: object
+      description: |
+        Either `relatedParty` (a top-level location) or `siteRelationship` with the parent (a
+        sub-location). A sub-location may also give `relatedParty`, but only its parent's
+        organization.
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Krapperup
+        description:
+          type: string
+          maxLength: 255
+        relatedParty:
+          type: array
+          description: The organization that manages the location, with role `owner`.
+          maxItems: 1
+          items:
+            type: object
+            required: [role, partyOrPartyRole]
+            properties:
+              role:
+                type: string
+                enum: [owner]
+              partyOrPartyRole:
+                type: object
+                required: [id, '@referredType']
+                properties:
+                  id:
+                    type: string
+                  '@referredType':
+                    type: string
+                    enum: [Organization]
+        siteRelationship:
+          type: array
+          description: The parent, for a sub-location.
+          maxItems: 1
+          items:
+            type: object
+            required: [id, relationshipType]
+            properties:
+              id:
+                type: string
+              relationshipType:
+                type: string
+                enum: [parent]
+        place:
+          type: array
+          description: At most one address and one position. Required at the top level (rule 181).
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/GeographicSitePlace'
+
+    GeographicSiteRelationship:
+      type: object
+      required: [id, relationshipType]
+      properties:
+        id:
+          type: string
+          description: The related location's id.
+        relationshipType:
+          type: string
+          enum: [parent, child]
+
+    GeographicSitePlace:
+      description: An address (TMF673) or a position, told apart by `@type`.
+      oneOf:
+        - $ref: '#/components/schemas/GeographicAddressValue'
+        - $ref: '#/components/schemas/GeographicLocationValue'
+      discriminator:
+        propertyName: '@type'
+        mapping:
+          GeographicAddress: '#/components/schemas/GeographicAddressValue'
+          GeographicLocation: '#/components/schemas/GeographicLocationValue'
+
+    GeographicAddressValue:
+      type: object
+      description: |
+        A postal address (TMF673 GeographicAddress), shared by locations and parties in every
+        tenant (rule 190). Fields follow `data-elements.csv` 15–21. `id` is in responses only.
+      required: [streetName, city, country, '@type']
+      properties:
+        id:
+          type: string
+          readOnly: true
+        streetName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        streetNr:
+          type: string
+          maxLength: 50
+        postcode:
+          type: string
+          maxLength: 50
+        city:
+          type: string
+          minLength: 1
+          maxLength: 255
+        stateOrProvince:
+          type: string
+          maxLength: 255
+        country:
+          type: string
+          minLength: 1
+          maxLength: 50
+        '@type':
+          type: string
+          enum: [GeographicAddress]
+
+    GeographicLocationValue:
+      type: object
+      description: |
+        A position in WGS 84 (rules 186, 188), shared like an address. In the style of the
+        geofence rather than TMF675's geometry, which isn't in this repository. `id` is in
+        responses only.
+      required: [latitude, longitude, '@type']
+      properties:
+        id:
+          type: string
+          readOnly: true
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        '@type':
+          type: string
+          enum: [GeographicLocation]
 
     # MARK: Customer
 

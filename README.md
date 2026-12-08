@@ -67,6 +67,10 @@ fits, so a resource belongs here only when no API in [`tmf`](tmf/README.md) cove
 TM Forum conventions (`@type`, `@referredType`, the TM Forum `Error`). The decisions behind
 it are the ADRs in fsa-backend, `doc/decisions`.
 
+It also holds the subset of TM Forum resources that the backend implements, in the TM Forum
+shape, for example parties and party roles (TMF632, TMF669) and, from version 0.21.0,
+locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026).
+
 The backend implements it in `src/Api/Endpoints`. Change the definition here first, then the
 backend and the app.
 
