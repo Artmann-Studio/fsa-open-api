@@ -720,8 +720,9 @@ paths:
         address nor position and inherits them (rules 179, 182).
 
         Only a workplace administrator in the organization's tenant may add a location.
-        Anyone else, an unknown organization, and a parent that is unknown or in another tenant
-        answer the same 403, so the answer doesn't reveal which locations exist.
+        Anyone else, an unknown organization or one outside the caller's tenant (also one whose
+        customer isn't set up yet), and a parent that is unknown or in another tenant answer the
+        same 403, so the answer doesn't reveal which locations exist.
 
         The name is trimmed, 1–255 characters, and unique under the same parent within the
         tenant, ignoring case and accents (the business key, ADR 0026). An address that already
@@ -746,9 +747,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: |
-            `placeExists`: the parent, or the top level of the tenant, already has a location with that name.
-            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+          description: '`placeExists`: the parent, or the top level of the tenant, already has a location with that name.'
           content:
             application/json:
               schema:
