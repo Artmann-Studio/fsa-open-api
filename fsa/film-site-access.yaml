@@ -3559,9 +3559,10 @@ components:
           description: |
             At most one email address, one mobile number and one postal address. A postal
             address needs `street1`, `postCode`, `city` and `country` (a country name or an
-            ISO 3166-1 alpha-2 code); `street2` is optional. When an individual with the same
-            email address or mobile number already exists, that individual is put in the list
-            unchanged, without the postal address.
+            ISO 3166-1 alpha-2 code), and has no `street2`. It is a shared GeographicAddress:
+            an equal address that already exists, compared ignoring case and spaces, is reused
+            (rule 190). When an individual with the same email address or mobile number already
+            exists, that individual is put in the list unchanged, without the postal address.
           items:
             $ref: '#/components/schemas/ContactMedium'
         relatedParty:
