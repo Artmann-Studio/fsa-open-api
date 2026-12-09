@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.25.0
+  version: 0.26.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -2184,7 +2184,9 @@ components:
             An individual: exactly one email address and at most one mobile number. An
             organization: at most one postal address, optional and complete when given; no
             email address or mobile number, which the contact person has (ADR 0004, changed
-            2026-11-30).
+            2026-11-30). The postal address has no `street2`: it is a shared GeographicAddress,
+            and an equal address that already exists, compared ignoring case and spaces, is
+            reused (rules 189-191, 0.26.0).
           items:
             $ref: '#/components/schemas/ContactMedium'
         privacyNoticeVersion:
@@ -2303,7 +2305,9 @@ components:
 
     Organization:
       type: object
-      description: A TMF632 Organization. Its postal address is one of its contact media.
+      description: |
+        A TMF632 Organization. Its postal address is returned as a `postalAddress` contact
+        medium without `street2`; it is a shared GeographicAddress (rules 189-191, 0.26.0).
       required: [id, name, organizationIdentification, contactMedium, relatedParty]
       properties:
         id:
