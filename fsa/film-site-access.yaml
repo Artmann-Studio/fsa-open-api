@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.22.0
+  version: 0.23.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -881,8 +881,10 @@ paths:
         organization the caller administers. And only while the individual has no user account
         and is in no other party's contact list. Anyone else, or an unknown id, answers 403.
         `fullName` when given replaces the name. `contactMedium` when given replaces the email
-        address and mobile number; one that isn't given is removed. `dateOfBirth` or
-        `countryOfResidence` answers 400.
+        address, mobile number and postal address; one that isn't given is removed. The postal
+        address follows the rules of `POST /individual`: a shared GeographicAddress, reused when
+        an equal one exists (rule 190). A replaced or removed address is unlinked from the
+        individual, not deleted. `dateOfBirth` or `countryOfResidence` answers 400.
 
         Every attempt is audited.
       requestBody:
@@ -3613,8 +3615,11 @@ components:
           maxLength: 200
         contactMedium:
           type: array
-          maxItems: 2
-          description: Replaces the email address and mobile number; at most one of each. Contacts only.
+          maxItems: 3
+          description: |
+            Replaces the email address, mobile number and postal address; at most one of each.
+            A postal address needs `street1`, `postCode`, `city` and `country`, and has no
+            `street2`. Contacts only.
           items:
             $ref: '#/components/schemas/ContactMedium'
         dateOfBirth:
