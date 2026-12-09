@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.21.0
+  version: 0.22.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -810,8 +810,8 @@ paths:
       operationId: createIndividual
       summary: Add a new individual as a contact (UC-FSA-13a, ADR 0017)
       description: |
-        Creates the individual, with a name and optionally an email address and a mobile number,
-        and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
+        Creates the individual, with a name and optionally an email address, a mobile number
+        and a postal address, and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
         an organization the caller administers. Contacts are internal: the caller then reads the
         individual from `/individual`. The individual gets no user account. Every attempt is
         audited.
@@ -3555,8 +3555,14 @@ components:
           maxLength: 200
         contactMedium:
           type: array
-          maxItems: 2
-          description: At most one email address and one mobile number.
+          maxItems: 3
+          description: |
+            At most one email address, one mobile number and one postal address. A postal
+            address needs `street1`, `postCode`, `city` and `country` (a country name or an
+            ISO 3166-1 alpha-2 code), and has no `street2`. It is a shared GeographicAddress:
+            an equal address that already exists, compared ignoring case and spaces, is reused
+            (rule 190). When an individual with the same email address or mobile number already
+            exists, that individual is put in the list unchanged, without the postal address.
           items:
             $ref: '#/components/schemas/ContactMedium'
         relatedParty:
