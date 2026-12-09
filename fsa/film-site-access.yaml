@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.23.0
+  version: 0.24.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -13,7 +13,8 @@ info:
     specifications and permissions (0008), emergencies at a position (0009),
     environments and client authentication (0010), staying signed in (0014), an
     individual in an organization (0016), each party's contact list (0017), importing
-    individuals into an organization (0025) and adding a location (0026). Data quality follows
+    individuals into an organization (0025), adding a location (0026) and places for another
+    organization, archiving and the facility administrator (0027). Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
@@ -38,8 +39,9 @@ tags:
     description: Declaring and ending an emergency at a location (UC-FSA-32a, UC-FSA-32c)
   - name: Location
     description: |
-      Locations and sub-locations as TMF674 GeographicSite: add (UC-FSA-7a) and read
-      (fsa-backend ADR 0026), and a location's emergency area.
+      Places and sub-places as TMF674 GeographicSite: add (UC-FSA-7a), change (UC-FSA-7b),
+      archive and read (fsa-backend ADR 0026, 0027), also a place created for another
+      organization, and a location's emergency area.
   - name: Specification
     description: Reference data that describes what can exist, kept in configuration (ADR 0008). Not shown as an area of the app.
   - name: Permission
@@ -467,13 +469,21 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant the hr administrator or workplace administrator to a user account (fsa-backend ADR 0025, 0026)
+      summary: Grant the hr administrator or facility administrator to a user account (fsa-backend ADR 0025, 0027)
       description: |
-        Only `hrAdministrator` and `workplaceAdministrator` can be granted this way. The organization's Administrator grants
-        it, to a user account of a member of the organization in the organization's tenant;
-        until members' user accounts can be linked to the organization, in practice the
-        Administrator's own. Anyone else, and an unknown user account, answers 403. Granting a
-        role the user account already has answers 204 too. Audited.
+        Only `hrAdministrator` and `facilityAdministrator` can be granted this way. The
+        organization's Administrator grants them.
+
+        `hrAdministrator`: to a user account of a member of the organization in the
+        organization's tenant; until members' user accounts can be linked to the organization,
+        in practice the Administrator's own.
+
+        `facilityAdministrator` (until 0.24.0 `workplaceAdministrator`): to the user account of
+        anyone who belongs to the same organization as the Administrator, whatever the user
+        accounts' tenants (ADR 0027). The facility administrator is responsible for places.
+
+        Anyone else, and an unknown user account, answers 403. Granting a role the user account
+        already has answers 204 too. Audited.
       requestBody:
         required: true
         content:
@@ -502,11 +512,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [hrAdministrator, workplaceAdministrator]
+          enum: [hrAdministrator, facilityAdministrator]
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove the hr administrator or workplace administrator from a user account (fsa-backend ADR 0025, 0026)
+      summary: Remove the hr administrator or facility administrator from a user account (fsa-backend ADR 0025, 0027)
       description: |
         Removes the association; the user account stays. The same rules as granting. Removing
         a role the user account doesn't have answers 204 too. Audited.
@@ -692,12 +702,15 @@ paths:
     get:
       tags: [Location]
       operationId: listGeographicSites
-      summary: List the locations the caller administers (TMF674, fsa-backend ADR 0026)
+      summary: List the places the caller sees (TMF674, fsa-backend ADR 0026, 0027)
       description: |
-        In version 0.4, the locations and sub-locations in the tenants where the caller is
-        Administrator or workplace administrator. Each names its parent and children in
-        `siteRelationship`. Who else may see a location, for example someone with access to it,
-        is UC-FSA-2 and its own decision.
+        In version 0.4, the places that aren't archived: those in the tenants of the
+        organizations the caller belongs to, those these organizations own in other tenants
+        (created for another organization), and the ancestors of both, so the way in and an
+        inherited address can be shown. Each names its parent, and the children the caller
+        sees, in `siteRelationship`. Someone who belongs to no organization with a tenant gets
+        an empty list. Who else may see a place, for example someone with access to it, is
+        UC-FSA-2 and its own decision.
       responses:
         '200':
           description: The locations.
@@ -712,17 +725,22 @@ paths:
     post:
       tags: [Location]
       operationId: createGeographicSite
-      summary: Add a location or a sub-location (UC-FSA-7a, TMF674)
+      summary: Add a place or a sub-place, also one for another organization (UC-FSA-7a, TMF674)
       description: |
-        A location at the top level names its organization as `relatedParty` with role `owner`
-        and needs an address or a position (business rule 181). A sub-location names its parent
-        in `siteRelationship` and gets the parent's organization and tenant; it may have neither
+        A place at the top level names its organization as `relatedParty` with role `owner`
+        and needs an address or a position (business rule 181). A sub-place names its parent
+        in `siteRelationship`; its owner is the parent's manager, and it may have neither
         address nor position and inherits them (rules 179, 182).
 
-        Only a workplace administrator in the organization's tenant may add a location.
-        Anyone else, an unknown organization or one outside the caller's tenant (also one whose
-        customer isn't set up yet), and a parent that is unknown or in another tenant answer the
-        same 403, so the answer doesn't reveal which locations exist.
+        **For another organization** (ADR 0027): a sub-place may name another organization as
+        `relatedParty` with role `manager`, for example the office of a tenant in a building.
+        The new place is owned by the parent's manager, managed by the organization named, and
+        in that organization's tenant. That organization then adds and changes its sub-places.
+
+        Only a facility administrator who belongs to the organization that decides may add a
+        place: the owner at the top level, the parent's manager for a sub-place. Anyone else,
+        an unknown organization or parent, and an organization whose customer isn't set up yet
+        answer the same 403, so the answer doesn't reveal which places exist.
 
         The name is trimmed, 1–255 characters, and unique under the same parent within the
         tenant, ignoring case and accents (the business key, ADR 0026). An address that already
@@ -747,15 +765,20 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`placeExists`: the parent, or the top level of the tenant, already has a location with that name.'
+          description: |
+            `placeExists`: the parent, or the top level of the tenant, already has a place with that name.
+            `placeArchived`: the parent is archived.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
           description: |
-            `placeNeedsAddressOrPosition`: a top-level location without an address or a position.
-            `ownerDiffersFromParent`: a sub-location names an owner other than its parent's.
+            `placeNeedsAddressOrPosition`: a top-level place without an address or a position.
+            `ownerDiffersFromParent`: a sub-place names an owner other than its parent's manager.
+            `managerNeedsParent`: a top-level place names a manager other than its owner.
+            `managerCantHavePlaces`: the organization named as manager is unknown or isn't a
+            customer with a tenant yet.
           content:
             application/json:
               schema:
@@ -767,11 +790,13 @@ paths:
     get:
       tags: [Location]
       operationId: retrieveGeographicSite
-      summary: Read one location (TMF674)
-      description: The same visibility as the list. Any other id answers 403.
+      summary: Read one place (TMF674)
+      description: |
+        The same visibility as the list, but an archived place is answered too, with `status`
+        `archived`. Any other id answers 403.
       responses:
         '200':
-          description: The location.
+          description: The place.
           content:
             application/json:
               schema:
@@ -780,6 +805,56 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [Location]
+      operationId: patchGeographicSite
+      summary: Change a place (UC-FSA-7b), or archive it (TMF674, fsa-backend ADR 0026, 0027)
+      description: |
+        **Change:** `name` and `description` replace the place's when given; an empty
+        `description` removes it. `place`, when given, replaces the address and position: one
+        left out of it is removed, and a top-level place keeps one of them (rule 181). The place
+        keeps its id (rule 192), and a replaced address or position is unlinked from it, not
+        deleted (rule 193). Only a facility administrator who belongs to the place's manager.
+
+        **Archive:** `{"status": "archived"}`, alone. The place and every sub-place below it,
+        in every tenant, are archived: kept, no longer listed or changeable, and their names are
+        free again. It can't be undone. Only a facility administrator who belongs to the place's
+        owner, for example the building's organization for a tenant's office.
+
+        Anyone else, and an unknown id, answers 403. Every attempt is audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeographicSiteUpdate'
+      responses:
+        '200':
+          description: Changed or archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicSite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `placeExists`: the parent, or the top level of the tenant, already has a place with that name.
+            `placeArchived`: the place is archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`placeNeedsAddressOrPosition`: a top-level place would have neither an address nor a position.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individual:
     get:
@@ -2284,8 +2359,8 @@ components:
           type: array
           description: |
             For example `administrator`. Granted by the backend, except `hrAdministrator` and
-            `workplaceAdministrator`, which the organization's Administrator grants (fsa-backend
-            ADR 0025, 0026).
+            `facilityAdministrator`, which the organization's Administrator grants (fsa-backend
+            ADR 0025, 0027).
           items:
             type: string
         digitalIdentity:
@@ -2313,7 +2388,7 @@ components:
       properties:
         name:
           type: string
-          enum: [hrAdministrator, workplaceAdministrator]
+          enum: [hrAdministrator, facilityAdministrator]
 
     CustomerStatusValue:
       type: string
@@ -2638,10 +2713,10 @@ components:
     GeographicSite:
       type: object
       description: |
-        A location or sub-location: the information object Place (TMF674 GeographicSite,
-        fsa-backend ADR 0026). Site, set, building, floor and room are all locations
+        A place or sub-place: the information object Place (TMF674 GeographicSite,
+        fsa-backend ADR 0026, 0027). Site, set, building, floor and room are all places
         (business rule 184).
-      required: [id, name, relatedParty, siteRelationship, place, '@type']
+      required: [id, name, status, relatedParty, siteRelationship, place, '@type']
       properties:
         id:
           type: string
@@ -2650,14 +2725,21 @@ components:
           example: Stables
         description:
           type: string
+        status:
+          type: string
+          enum: [active, archived]
+          description: An archived place is kept but can't be changed (ADR 0027).
         relatedParty:
           type: array
-          description: Exactly one, the organization that manages the location, with role `owner` (rule 177).
+          description: |
+            Two organizations, with their names: the `owner`, which created the place or had it
+            created at the top level and may archive it, and the `manager`, which administers it
+            (rule 177). The same organization unless the place was created for another (ADR 0027).
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         siteRelationship:
           type: array
-          description: The parent, for a sub-location, and the children. Empty for a top-level location without sub-locations.
+          description: The parent, for a sub-place, and the children the caller sees. Empty for a top-level place without sub-places.
           items:
             $ref: '#/components/schemas/GeographicSiteRelationship'
         place:
@@ -2675,9 +2757,9 @@ components:
     GeographicSiteCreate:
       type: object
       description: |
-        Either `relatedParty` (a top-level location) or `siteRelationship` with the parent (a
-        sub-location). A sub-location may also give `relatedParty`, but only its parent's
-        organization.
+        Either `relatedParty` with role `owner` (a top-level place) or `siteRelationship` with
+        the parent (a sub-place). A sub-place may also give the `owner`, but only its parent's
+        manager, and a `manager`: another organization it is created for (ADR 0027).
       required: [name]
       properties:
         name:
@@ -2690,15 +2772,15 @@ components:
           maxLength: 255
         relatedParty:
           type: array
-          description: The organization that manages the location, with role `owner`.
-          maxItems: 1
+          description: At most one organization with role `owner` and one with role `manager`.
+          maxItems: 2
           items:
             type: object
             required: [role, partyOrPartyRole]
             properties:
               role:
                 type: string
-                enum: [owner]
+                enum: [owner, manager]
               partyOrPartyRole:
                 type: object
                 required: [id, '@referredType']
@@ -2727,6 +2809,30 @@ components:
           maxItems: 2
           items:
             $ref: '#/components/schemas/GeographicSitePlace'
+
+    GeographicSiteUpdate:
+      type: object
+      description: |
+        A change (UC-FSA-7b): any of `name`, `description` and `place`; or `status` `archived`
+        alone, to archive the place and its sub-places (ADR 0027).
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+          description: An empty description removes it.
+        place:
+          type: array
+          description: Replaces the address and position; one left out is removed.
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/GeographicSitePlace'
+        status:
+          type: string
+          enum: [archived]
 
     GeographicSiteRelationship:
       type: object
@@ -3443,8 +3549,8 @@ components:
       properties:
         role:
           type: string
-          enum: [organization, owner]
-          description: '`organization` on a party role; `owner` on a tenant''s party role specification.'
+          enum: [organization, owner, manager]
+          description: '`organization` on a party role; `owner` on a tenant''s party role specification and on a place; `manager` on a place (ADR 0027).'
         partyOrPartyRole:
           $ref: '#/components/schemas/PartyRef'
         '@type':

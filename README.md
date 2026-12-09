@@ -69,7 +69,7 @@ it are the ADRs in fsa-backend, `doc/decisions`.
 
 It also holds the subset of TM Forum resources that the backend implements, in the TM Forum
 shape, for example parties and party roles (TMF632, TMF669) and, from version 0.21.0,
-locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026).
+locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026), and from 0.24.0 changing and archiving them and places for another organization (ADR 0027).
 
 The backend implements it in `src/Api/Endpoints`. Change the definition here first, then the
 backend and the app.
