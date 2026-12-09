@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.23.0
+  version: 0.24.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -692,10 +692,10 @@ paths:
     get:
       tags: [Location]
       operationId: listGeographicSites
-      summary: List the locations the caller administers (TMF674, fsa-backend ADR 0026)
+      summary: List the places of the caller's organizations (TMF674, fsa-backend ADR 0026)
       description: |
-        In version 0.4, the locations and sub-locations in the tenants where the caller is
-        Administrator or workplace administrator. Each names its parent and children in
+        In version 0.4, the places and sub-places in the tenants of the organizations the
+        caller belongs to. Each names its parent and children in
         `siteRelationship`. Who else may see a location, for example someone with access to it,
         is UC-FSA-2 and its own decision.
       responses:
@@ -719,10 +719,10 @@ paths:
         in `siteRelationship` and gets the parent's organization and tenant; it may have neither
         address nor position and inherits them (rules 179, 182).
 
-        Only a workplace administrator in the organization's tenant may add a location.
-        Anyone else, an unknown organization or one outside the caller's tenant (also one whose
-        customer isn't set up yet), and a parent that is unknown or in another tenant answer the
-        same 403, so the answer doesn't reveal which locations exist.
+        Anyone who belongs to the owner organization may add a place: its personnel and its
+        administrators, with no system role (product owner, 2026-12-09). Anyone else, an unknown
+        organization or one whose customer isn't set up yet, and a parent that is unknown or of
+        another organization answer the same 403, so the answer doesn't reveal which places exist.
 
         The name is trimmed, 1–255 characters, and unique under the same parent within the
         tenant, ignoring case and accents (the business key, ADR 0026). An address that already
@@ -780,6 +780,51 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [Location]
+      operationId: patchGeographicSite
+      summary: Change a place (UC-FSA-7b, TMF674)
+      description: |
+        Changes the name, the description and, with `place`, the address and position. A
+        property left out is kept. `place` replaces both: an address or position left out of it
+        is removed. An empty `description` removes the description.
+
+        The same people as adding may: anyone who belongs to the owner organization. Anyone else
+        and an unknown id answer the same 403. The place keeps its id (rule 192); the name stays
+        unique under its parent; a top-level place keeps an address or a position (rule 181). A
+        replaced address or position stays in the place's history (rule 193), and an equal one
+        is shared (rule 190). Moving a place to another parent isn't possible here. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeographicSiteUpdate'
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicSite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`placeExists`: the parent, or the top level of the tenant, already has a place with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`placeNeedsAddressOrPosition`: `place` would leave a top-level place with neither.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individual:
     get:
@@ -2724,6 +2769,26 @@ components:
         place:
           type: array
           description: At most one address and one position. Required at the top level (rule 181).
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/GeographicSitePlace'
+
+    GeographicSiteUpdate:
+      type: object
+      description: At least one property (UC-FSA-7b).
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+          description: Empty removes the description.
+        place:
+          type: array
+          description: Replaces the address and position; one left out is removed.
           maxItems: 2
           items:
             $ref: '#/components/schemas/GeographicSitePlace'
