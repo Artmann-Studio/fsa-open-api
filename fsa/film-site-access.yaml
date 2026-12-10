@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.27.0
+  version: 0.28.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -15,7 +15,7 @@ info:
     individual in an organization (0016), each party's contact list (0017), importing
     individuals into an organization (0025), adding a location (0026) and places for another
     organization, archiving and the facility administrator (0027), and a location as an address
-    (0028). Data quality follows
+    (0028), and private locations (0029). Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
@@ -703,12 +703,12 @@ paths:
     get:
       tags: [Location]
       operationId: listGeographicAddresses
-      summary: List the locations of the caller's organizations (UC-FSA-2, TMF673, fsa-backend ADR 0028)
+      summary: List the caller's private locations and those of its organizations (UC-FSA-2, TMF673, fsa-backend ADR 0028, 0029)
       description: |
-        A location is an address an organization added, without a place. Each address is listed
-        once, with the caller's organizations that have it as `relatedParty` with role `owner`.
-        Another organization with the same address doesn't see that this one has it. Someone who
-        belongs to no organization with a tenant gets an empty list.
+        A location is an address an organization or a person added, without a place. Each address
+        is listed once, with the caller's organizations that have it, and the caller as an
+        `Individual` when it is private, as `relatedParty` with role `owner`. Another organization
+        or person with the same address doesn't see that this one has it.
       responses:
         '200':
           description: The locations.
@@ -723,11 +723,13 @@ paths:
     post:
       tags: [Location]
       operationId: createGeographicAddress
-      summary: Add a location for an organization (UC-FSA-7a, TMF673, fsa-backend ADR 0028)
+      summary: Add a location for an organization, or a private one (UC-FSA-7a, TMF673, fsa-backend ADR 0028, 0029)
       description: |
-        Only a facility administrator who belongs to the organization may, when its customer has a
-        tenant. Anyone else and an unknown organization get the same 403. An equal address that
-        already exists, compared ignoring case and spaces, is reused (rule 190). Audited.
+        For an organization: only a facility administrator who belongs to it may, when its customer
+        has a tenant. Anyone else and an unknown organization get the same 403. For an `Individual`:
+        a private location, which anyone signed in may add for themself only (0.28.0). An equal
+        address that already exists, compared ignoring case and spaces, is reused (rule 190).
+        Audited.
       requestBody:
         required: true
         content:
@@ -836,7 +838,8 @@ paths:
             `managerNeedsParent`: a top-level place names a manager other than its owner.
             `managerCantHavePlaces`: the organization named as manager is unknown or isn't a
             customer with a tenant yet.
-            `unknownLocation`: a `GeographicAddressRef` that isn't a location of the owner (ADR 0028).
+            `unknownLocation`: a `GeographicAddressRef` that isn't a location of the owner (ADR 0028),
+            such as a private location (ADR 0029).
           content:
             application/json:
               schema:
@@ -2984,7 +2987,9 @@ components:
 
     GeographicAddressCreate:
       type: object
-      description: A location and the organization that adds it, as `relatedParty` with role `owner`.
+      description: |
+        A location and the organization that adds it, or the caller's `Individual` for a private
+        location, as `relatedParty` with role `owner`.
       required: [streetName, city, country, relatedParty]
       properties:
         streetName:
@@ -3027,7 +3032,7 @@ components:
                     type: string
                   '@referredType':
                     type: string
-                    enum: [Organization]
+                    enum: [Organization, Individual]
 
     GeographicAddressValue:
       type: object
