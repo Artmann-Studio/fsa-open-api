@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.26.0
+  version: 0.27.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -14,7 +14,8 @@ info:
     environments and client authentication (0010), staying signed in (0014), an
     individual in an organization (0016), each party's contact list (0017), importing
     individuals into an organization (0025), adding a location (0026) and places for another
-    organization, archiving and the facility administrator (0027). Data quality follows
+    organization, archiving and the facility administrator (0027), and a location as an address
+    (0028). Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
@@ -698,6 +699,61 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /geographicAddress:
+    get:
+      tags: [Location]
+      operationId: listGeographicAddresses
+      summary: List the locations of the caller's organizations (UC-FSA-2, TMF673, fsa-backend ADR 0028)
+      description: |
+        A location is an address an organization added, without a place. Each address is listed
+        once, with the caller's organizations that have it as `relatedParty` with role `owner`.
+        Another organization with the same address doesn't see that this one has it. Someone who
+        belongs to no organization with a tenant gets an empty list.
+      responses:
+        '200':
+          description: The locations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GeographicAddress'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+    post:
+      tags: [Location]
+      operationId: createGeographicAddress
+      summary: Add a location for an organization (UC-FSA-7a, TMF673, fsa-backend ADR 0028)
+      description: |
+        Only a facility administrator who belongs to the organization may, when its customer has a
+        tenant. Anyone else and an unknown organization get the same 403. An equal address that
+        already exists, compared ignoring case and spaces, is reused (rule 190). Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeographicAddressCreate'
+      responses:
+        '201':
+          description: The organization has the location now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicAddress'
+        '200':
+          description: The organization already had the location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicAddress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /geographicSite:
     get:
       tags: [Location]
@@ -780,6 +836,7 @@ paths:
             `managerNeedsParent`: a top-level place names a manager other than its owner.
             `managerCantHavePlaces`: the organization named as manager is unknown or isn't a
             customer with a tenant yet.
+            `unknownLocation`: a `GeographicAddressRef` that isn't a location of the owner (ADR 0028).
           content:
             application/json:
               schema:
@@ -2812,10 +2869,13 @@ components:
                 enum: [parent]
         place:
           type: array
-          description: At most one address and one position. Required at the top level (rule 181).
+          description: |
+            At most one address and one position. Required at the top level (rule 181). The address
+            is a new one, which also becomes a location of the owner, or a `GeographicAddressRef` to
+            one of the owner's locations (ADR 0028, 0.27.0).
           maxItems: 2
           items:
-            $ref: '#/components/schemas/GeographicSitePlace'
+            $ref: '#/components/schemas/GeographicSitePlaceInput'
 
     GeographicSiteUpdate:
       type: object
@@ -2836,10 +2896,13 @@ components:
           description: Empty removes the description.
         place:
           type: array
-          description: Replaces the address and position; one left out is removed.
+          description: |
+            Replaces the address and position; one left out is removed. The address may be a
+            `GeographicAddressRef` to one of the manager's locations; a new one becomes a location
+            of the manager (ADR 0028).
           maxItems: 2
           items:
-            $ref: '#/components/schemas/GeographicSitePlace'
+            $ref: '#/components/schemas/GeographicSitePlaceInput'
 
     GeographicSiteRelationship:
       type: object
@@ -2862,6 +2925,109 @@ components:
         mapping:
           GeographicAddress: '#/components/schemas/GeographicAddressValue'
           GeographicLocation: '#/components/schemas/GeographicLocationValue'
+
+    GeographicSitePlaceInput:
+      description: |
+        In a request: an address, a reference to one of the organization's locations, or a
+        position, told apart by `@type` (ADR 0028).
+      oneOf:
+        - $ref: '#/components/schemas/GeographicAddressValue'
+        - $ref: '#/components/schemas/GeographicAddressRef'
+        - $ref: '#/components/schemas/GeographicLocationValue'
+      discriminator:
+        propertyName: '@type'
+        mapping:
+          GeographicAddress: '#/components/schemas/GeographicAddressValue'
+          GeographicAddressRef: '#/components/schemas/GeographicAddressRef'
+          GeographicLocation: '#/components/schemas/GeographicLocationValue'
+
+    GeographicAddressRef:
+      type: object
+      description: One of the organization's locations, by id (ADR 0028).
+      required: [id, '@type']
+      properties:
+        id:
+          type: string
+        '@type':
+          type: string
+          enum: [GeographicAddressRef]
+
+    GeographicAddress:
+      type: object
+      description: |
+        A location: an address an organization added (TMF673 GeographicAddress, fsa-backend ADR
+        0028). The address is shared when equal (rule 190); `relatedParty` holds the caller's
+        organizations that have it, with role `owner`.
+      required: [id, streetName, city, country, relatedParty, '@type']
+      properties:
+        id:
+          type: string
+        streetName:
+          type: string
+        streetNr:
+          type: string
+        postcode:
+          type: string
+        city:
+          type: string
+        stateOrProvince:
+          type: string
+        country:
+          type: string
+        relatedParty:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
+        '@type':
+          type: string
+          enum: [GeographicAddress]
+
+    GeographicAddressCreate:
+      type: object
+      description: A location and the organization that adds it, as `relatedParty` with role `owner`.
+      required: [streetName, city, country, relatedParty]
+      properties:
+        streetName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        streetNr:
+          type: string
+          maxLength: 50
+        postcode:
+          type: string
+          maxLength: 50
+        city:
+          type: string
+          minLength: 1
+          maxLength: 255
+        stateOrProvince:
+          type: string
+          maxLength: 255
+        country:
+          type: string
+          minLength: 1
+          maxLength: 50
+        relatedParty:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [role, partyOrPartyRole]
+            properties:
+              role:
+                type: string
+                enum: [owner]
+              partyOrPartyRole:
+                type: object
+                required: [id, '@referredType']
+                properties:
+                  id:
+                    type: string
+                  '@referredType':
+                    type: string
+                    enum: [Organization]
 
     GeographicAddressValue:
       type: object
