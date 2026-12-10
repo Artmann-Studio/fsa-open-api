@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.28.0
+  version: 0.29.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -15,7 +15,8 @@ info:
     individual in an organization (0016), each party's contact list (0017), importing
     individuals into an organization (0025), adding a location (0026) and places for another
     organization, archiving and the facility administrator (0027), and a location as an address
-    (0028), and private locations (0029). Data quality follows
+    (0028), private locations (0029), and changing
+    and removing a location (0030). Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
@@ -755,6 +756,80 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /geographicAddress/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags: [Location]
+      operationId: patchGeographicAddress
+      summary: Change a location (UC-FSA-7b for a location, fsa-backend ADR 0030)
+      description: |
+        The owner named in `relatedParty` gets the given address instead. The shared address itself
+        isn't changed, since others may have it: the answer may have another `id`. An equal address
+        is reused (rule 190). A place that got its address from the location keeps it. For an
+        organization a facility administrator who belongs to it may; for a private location the
+        person themself. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeographicAddressCreate'
+      responses:
+        '200':
+          description: The location's new address.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeographicAddress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `locationNotFound`: the owner has no such location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Location]
+      operationId: deleteGeographicAddress
+      summary: Remove a location (UC-FSA-7c for a location, fsa-backend ADR 0030)
+      description: |
+        The owner's link to the address ends; the history and the shared address are kept. A place
+        keeps its address. Who may is as for changing it. Audited.
+      parameters:
+        - name: owner
+          in: query
+          required: true
+          description: The id of the location's Organization, or of the caller's Individual.
+          schema:
+            type: string
+      responses:
+        '204':
+          description: The location has ended.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `locationNotFound`: the owner has no such location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /geographicSite:
     get:
