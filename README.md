@@ -69,7 +69,7 @@ it are the ADRs in fsa-backend, `doc/decisions`.
 
 It also holds the subset of TM Forum resources that the backend implements, in the TM Forum
 shape, for example parties and party roles (TMF632, TMF669) and, from version 0.21.0,
-locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026), and from 0.25.0 archiving them and places for another organization (ADR 0027).
+locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026), and from 0.25.0 archiving them and places for another organization (ADR 0027). From 0.26.0 an organization's postal address is a shared address without `street2`, like an individual's.
 
 The backend implements it in `src/Api/Endpoints`. Change the definition here first, then the
 backend and the app.
