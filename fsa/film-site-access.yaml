@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.31.0
+  version: 0.32.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -2147,18 +2147,27 @@ paths:
       summary: Measure a quality rule now and return the counts
       description: |
         Each call measures anew from the current data; nothing is stored. The database is
-        only read. Only quality rules FSA has a measurement for are known; today quality
-        rule 214, *Individual Contact Information Completeness* (business rule 198): an
-        Individual passes when it has at least one contact medium of type email or mobile
-        whose value isn't blank after trimming. The format isn't checked. Every contact
-        medium counts as active, since FSA keeps no validity for them.
+        only read. Only quality rules FSA has a measurement for are known (fsa-backend ADR 0033):
+
+        - 213, *Complete organization membership*: an active membership of an Individual in an
+          Organization passes when both exist. Ended memberships aren't counted.
+        - 214, *Individual Contact Information Completeness* (business rule 198): an
+          Individual passes when it has at least one contact medium of type email or mobile
+          whose value isn't blank after trimming. The format isn't checked. Every contact
+          medium counts as active, since FSA keeps no validity for them.
+        - 215, *Every individual should be unique*: an Individual with an email address or
+          mobile number passes when no other Individual has the same one, normalized.
+          Individuals with neither aren't counted.
+        - 216, *An organization should have an organization number*: an active Organization
+          passes when it, or an Organization it belongs to at any level, has an organization
+          number and a country of jurisdiction.
 
         Needs the permission `readDataQuality`, assigned in tenant 0. Audited.
       parameters:
         - name: id
           in: path
           required: true
-          description: The quality rule's ID in the Encyclopedia Galactica, for example `214`.
+          description: "The quality rule's ID in the Encyclopedia Galactica, one of `213`, `214`, `215` and `216`."
           schema:
             type: string
         - name: scope
@@ -4300,7 +4309,7 @@ components:
       description: |
         A quality rule measured at one moment: counts only. `passed + failed = total`. The
         value is `100 × passed / total`, left out when `status` is `notApplicable`.
-      required: ['@type', qualityRule, businessRule, informationObject, scope, measuredDateTime, status, total, passed, failed, unit]
+      required: ['@type', qualityRule, informationObject, scope, measuredDateTime, status, total, passed, failed, unit]
       properties:
         '@type':
           type: string
@@ -4308,7 +4317,11 @@ components:
         qualityRule:
           $ref: '#/components/schemas/EncyclopediaGalacticaRef'
         businessRule:
-          $ref: '#/components/schemas/EncyclopediaGalacticaRef'
+          allOf:
+            - $ref: '#/components/schemas/EncyclopediaGalacticaRef'
+          description: |
+            The business rule the quality rule assesses. Left out when the Encyclopedia
+            Galactica names none (0.32.0, fsa-backend ADR 0033).
         informationObject:
           type: string
           description: The information object measured, for example `Individual`.
