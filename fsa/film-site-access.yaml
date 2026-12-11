@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.33.0
+  version: 0.34.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -406,7 +406,10 @@ paths:
       summary: Read your user account and your individual (UC-FSA-15)
       description: |
         Only your own active user account. The answer has `individual`: your full name, your
-        contact media and the organizations you belong to now. Another person's user account
+        contact media and the organizations you belong to now, each in `relatedParty` with the
+        role `organization`. From 0.34.0 those in your user account's tenant are listed once more
+        with the role `tenantOrganization` (fsa-backend ADR 0035): there an hr administrator may,
+        for example, add an organization that belongs to one. Another person's user account
         and an unknown id both answer 403. Every read is audited.
       responses:
         '200':
