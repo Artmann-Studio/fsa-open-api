@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.34.0
+  version: 0.35.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -19,7 +19,8 @@ info:
     and removing a location (0030), and a place that is pending when
     its location changes (0031), and an organization that belongs to an organization (0032), and
     changing and deleting one (0034), and the organizations where you are hr administrator in the
-    profile (0035).
+    profile (0035). From 0.35.0 nothing in the API names a tenant: the error code
+    `organizationHasNoTenant` is now `organizationCustomerNotSetUp`.
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -73,7 +74,7 @@ tags:
   - name: Party role
     description: |
       An individual's relation to an organization with a party role (UC-FSA-10a, TMF669). The
-      individual belongs to the organization; the role is in the organization's tenant.
+      individual belongs to the organization; the role is a global one or one of the organization's own.
   - name: Import
     description: |
       Import individuals into an organization from a CSV file (UC-FSA-37a, fsa-backend ADR
@@ -485,13 +486,12 @@ paths:
         Only `hrAdministrator` and `facilityAdministrator` can be granted this way. The
         organization's Administrator grants them.
 
-        `hrAdministrator`: to a user account of a member of the organization in the
-        organization's tenant; until members' user accounts can be linked to the organization,
+        `hrAdministrator`: to a user account of a member of the organization; until members' user accounts can be linked to the organization,
         in practice the Administrator's own.
 
         `facilityAdministrator` (until 0.25.0 `workplaceAdministrator`): to the user account of
-        anyone who belongs to the same organization as the Administrator, whatever the user
-        accounts' tenants (ADR 0027). The facility administrator is responsible for places.
+        anyone who belongs to the same organization as the Administrator, whichever customer
+        their user accounts were created for (ADR 0027). The facility administrator is responsible for places.
 
         Anyone else, and an unknown user account, answers 403. Granting a role the user account
         already has answers 204 too. Audited.
@@ -736,7 +736,7 @@ paths:
       summary: Add a location for an organization, or a private one (UC-FSA-7a, TMF673, fsa-backend ADR 0028, 0029)
       description: |
         For an organization: only a facility administrator who belongs to it may, when its customer
-        has a tenant. Anyone else and an unknown organization get the same 403. For an `Individual`:
+        is set up. Anyone else and an unknown organization get the same 403. For an `Individual`:
         a private location, which anyone signed in may add for themself only (0.28.0). An equal
         address that already exists, compared ignoring case and spaces, is reused (rule 190).
         Audited.
@@ -847,12 +847,12 @@ paths:
       operationId: listGeographicSites
       summary: List the places the caller sees (TMF674, fsa-backend ADR 0026, 0027)
       description: |
-        In version 0.4, the places that aren't archived: those in the tenants of the
-        organizations the caller belongs to, those these organizations own in other tenants
+        In version 0.4, the places that aren't archived: those of the customers of the
+        organizations the caller belongs to, those these organizations own for other customers
         (created for another organization), and the ancestors of both, so the way in and an
         inherited address can be shown. Each names its parent, and the children the caller
-        sees, in `siteRelationship`. Someone who belongs to no organization with a tenant gets
-        an empty list. Who else may see a place, for example someone with access to it, is
+        sees, in `siteRelationship`. Someone who belongs to no organization with a customer that
+        is set up gets an empty list. Who else may see a place, for example someone with access to it, is
         UC-FSA-2 and its own decision.
       responses:
         '200':
@@ -876,9 +876,10 @@ paths:
         address nor position and inherits them (rules 179, 182).
 
         **For another organization** (ADR 0027): a sub-place may name another organization as
-        `relatedParty` with role `manager`, for example the office of a tenant in a building.
+        `relatedParty` with role `manager`, for example the office of an organization that rents
+        space in a building.
         The new place is owned by the parent's manager, managed by the organization named, and
-        in that organization's tenant. That organization then adds and changes its sub-places.
+        belongs to that organization's customer. That organization then adds and changes its sub-places.
 
         Only a facility administrator who belongs to the organization that decides may add a
         place: the owner at the top level, the parent's manager for a sub-place (product owner,
@@ -886,8 +887,8 @@ paths:
         customer isn't set up yet answer the same 403, so the answer doesn't reveal which places
         exist.
 
-        The name is trimmed, 1–255 characters, and unique under the same parent within the
-        tenant, ignoring case and accents (the business key, ADR 0026). An address that already
+        The name is trimmed, 1–255 characters, and unique under the same parent for the same
+        customer, ignoring case and accents (the business key, ADR 0026). An address that already
         exists is reused rather than stored again (rule 190). Audited.
       requestBody:
         required: true
@@ -910,7 +911,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: |
-            `placeExists`: the parent, or the top level of the tenant, already has a place with that name.
+            `placeExists`: the parent, or the customer's top level, already has a place with that name.
             `placeArchived`: the parent is archived.
           content:
             application/json:
@@ -921,8 +922,8 @@ paths:
             `placeNeedsAddressOrPosition`: a top-level place without an address or a position.
             `ownerDiffersFromParent`: a sub-place names an owner other than its parent's manager.
             `managerNeedsParent`: a top-level place names a manager other than its owner.
-            `managerCantHavePlaces`: the organization named as manager is unknown or isn't a
-            customer with a tenant yet.
+            `managerCantHavePlaces`: the organization named as manager is unknown or its customer
+            isn't set up yet.
             `unknownLocation`: a `GeographicAddressRef` that isn't a location of the owner (ADR 0028),
             such as a private location (ADR 0029).
           content:
@@ -961,9 +962,9 @@ paths:
         is removed. An empty `description` removes the description.
 
         **Archive** (ADR 0027): `{"status": "archived"}`, alone. The place and every sub-place
-        below it, in every tenant, are archived: kept, no longer listed or changeable, and their
+        below it, whoever manages them, are archived: kept, no longer listed or changeable, and their
         names are free again. It can't be undone. Only a facility administrator who belongs to
-        the place's owner, for example the building's organization for a tenant's office.
+        the place's owner, for example the building's organization for an office it rents out.
 
         A change needs a facility administrator who belongs to the place's manager (product
         owner, 2026-12-09). Anyone else and an unknown id answer the same 403. The place keeps its id (rule 192); the name stays
@@ -991,7 +992,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: |
-            `placeExists`: the parent, or the top level of the tenant, already has a place with that name.
+            `placeExists`: the parent, or the customer's top level, already has a place with that name.
             `placeArchived`: the place is archived.
           content:
             application/json:
@@ -1012,7 +1013,7 @@ paths:
       description: |
         The individuals in the caller's contact lists: its own and those of the organizations it
         administers (ADR 0017). Contacts themselves are internal and not part of this API. A
-        CustomerAdministrator in Film Site Access's tenant reads every individual. Every read is
+        CustomerAdministrator of Film Site Access itself reads every individual. Every read is
         audited. Date of birth and country of residence are never returned.
       responses:
         '200':
@@ -1426,7 +1427,7 @@ paths:
       operationId: updateCustomer
       summary: Add customer, the CRM customer id and setup (UC-FSA-33b)
       description: |
-        On a pending customer both are required, and saving sets the customer up: a tenant,
+        On a pending customer both are required, and saving sets the customer up: an
         Administrator for the contact person, and one service per specification. On an
         active customer only the CRM customer id can change. `status: declined`, on its own,
         declines a pending customer instead.
@@ -1717,9 +1718,9 @@ paths:
       operationId: createPermissionSet
       summary: Assign a permission to a user account
       description: |
-        `managePrivacyPolicy` and `manageTermsOfUse`: only a customer administrator in Film Site
-        Access's own tenant, to a user account there. `actOnBehalfOf`: the Administrator of the
-        user account's tenant; its permission needs a `managedAssetGroup` naming the party.
+        `managePrivacyPolicy` and `manageTermsOfUse`: only a customer administrator of Film Site
+        Access itself, to a user account of Film Site Access. `actOnBehalfOf`: the Administrator
+        of the customer the user account belongs to; its permission needs a `managedAssetGroup` naming the party.
       requestBody:
         required: true
         content:
@@ -1783,8 +1784,8 @@ paths:
       operationId: listPartyRoleSpecifications
       summary: List the roles an individual can have in an organization (TMF669)
       description: |
-        The global roles, such as `employee`, and the roles of the tenants of the organizations
-        the caller administers (UC-FSA-21a). A tenant's role names its organization as
+        The global roles, such as `employee`, and the own roles of the organizations the caller
+        administers (UC-FSA-21a). An organization's own role names the organization as
         `relatedParty` with role `owner`; a global role has no `relatedParty`.
       responses:
         '200':
@@ -1800,13 +1801,13 @@ paths:
     post:
       tags: [Party role]
       operationId: createPartyRoleSpecification
-      summary: Add a role for an organization's tenant (UC-FSA-21a)
+      summary: Add an organization's own role (UC-FSA-21a)
       description: |
-        The role belongs to the tenant of the organization given as `relatedParty` with role
-        `owner`, and only that tenant's organizations see it and can give it to a member. Those
+        The role belongs to the organization given as `relatedParty` with role `owner`, and only
+        the organizations of the same customer see it and can give it to a member. Those
         who administer the organization may, in version 0.3 every member and its contact person;
         anyone else, and an unknown organization, answers 403. The name is trimmed, 1–100
-        characters, and unique within the tenant together with the global roles, ignoring case.
+        characters, and unique among the customer's own roles and the global roles, ignoring case.
         Audited.
       requestBody:
         required: true
@@ -1829,8 +1830,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: |
-            `partyRoleSpecificationExists`: the tenant or the global roles already have a role with that name.
-            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+            `partyRoleSpecificationExists`: the customer's own roles or the global roles already have a role with that name.
+            `organizationCustomerNotSetUp`: the organization's customer isn't set up yet.
           content:
             application/json:
               schema:
@@ -1840,10 +1841,10 @@ paths:
     patch:
       tags: [Party role]
       operationId: patchPartyRoleSpecification
-      summary: Change a tenant's role (UC-FSA-21b)
+      summary: Change an organization's own role (UC-FSA-21b)
       description: |
         Changes the name and/or the description. What isn't given stays. Those who administer
-        an organization in the role's tenant may. A global role, another tenant's role and an
+        an organization of the role's customer may. A global role, another customer's role and an
         unknown id all answer the same 403. Audited.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1867,7 +1868,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`partyRoleSpecificationExists`: the tenant or the global roles already have a role with that name.'
+          description: '`partyRoleSpecificationExists`: the customer''s own roles or the global roles already have a role with that name.'
           content:
             application/json:
               schema:
@@ -1875,7 +1876,7 @@ paths:
     delete:
       tags: [Party role]
       operationId: deletePartyRoleSpecification
-      summary: Delete a tenant's role nobody has had (UC-FSA-21c)
+      summary: Delete an organization's own role nobody has had (UC-FSA-21c)
       description: |
         Deletes the role. A role that any party role has or has had, also an ended one, can't be
         deleted, so the history stays readable (product owner, 2026-12-03). Who may is as for
@@ -1938,8 +1939,8 @@ paths:
         in the same organization reuses the membership.
 
         In version 0.3 every member of the organization, and its contact person, may add
-        individuals to it (product owner, 2026-12-02). The role belongs to the organization's tenant, so the organization's
-        customer must be set up first. Every attempt is audited.
+        individuals to it (product owner, 2026-12-02). The organization's customer must be set up
+        first. Every attempt is audited.
       requestBody:
         required: true
         content:
@@ -1962,7 +1963,7 @@ paths:
         '409':
           description: |
             `partyRoleExists`: the individual already has this role in the organization.
-            `organizationHasNoTenant`: the organization's customer isn't set up yet.
+            `organizationCustomerNotSetUp`: the organization's customer isn't set up yet.
           content:
             application/json:
               schema:
@@ -2045,7 +2046,7 @@ paths:
         rejected row doesn't stop the others.
 
         Only an hr administrator of the organization may import (system role
-        `hrAdministrator` in the organization's tenant). Anyone else, and an unknown
+        `hrAdministrator` for the organization). Anyone else, and an unknown
         organization, answers 403 (`importAccessDenied`). Every import is audited, and each stored row as the manual
         action, with ids and no names or email addresses. The file isn't stored.
 
@@ -2101,7 +2102,7 @@ paths:
       tags: [Family]
       operationId: createPartyGroup
       summary: Create a family, with the caller as its first member (UC-FSA-11a)
-      description: Every signed-in user account may. The family is in tenant 0. Audited.
+      description: Every signed-in user account may. The family belongs to no customer. Audited.
       requestBody:
         required: true
         content:
@@ -2228,7 +2229,7 @@ paths:
           passes when it, or an Organization it belongs to at any level, has an organization
           number and a country of jurisdiction.
 
-        Needs the permission `readDataQuality`, assigned in tenant 0. Audited.
+        Needs the permission `readDataQuality`, assigned by Film Site Access itself. Audited.
       parameters:
         - name: id
           in: path
@@ -3234,8 +3235,8 @@ components:
     GeographicAddressValue:
       type: object
       description: |
-        A postal address (TMF673 GeographicAddress), shared by locations and parties in every
-        tenant (rule 190). Fields follow `data-elements.csv` 15–21. `id` is in responses only.
+        A postal address (TMF673 GeographicAddress), shared by locations and parties of every
+        customer (rule 190). Fields follow `data-elements.csv` 15–21. `id` is in responses only.
       required: [streetName, city, country, '@type']
       properties:
         id:
@@ -3833,7 +3834,7 @@ components:
           type: string
         relatedParty:
           type: array
-          description: A tenant's role names its organization with role `owner`. A global role has none.
+          description: An organization's own role names the organization with role `owner`. A global role has none.
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         '@type':
@@ -3925,7 +3926,7 @@ components:
         role:
           type: string
           enum: [organization, owner, manager]
-          description: '`organization` on a party role; `owner` on a tenant''s party role specification and on a place; `manager` on a place (ADR 0027).'
+          description: '`organization` on a party role; `owner` on an organization''s own party role specification and on a place; `manager` on a place (ADR 0027).'
         partyOrPartyRole:
           $ref: '#/components/schemas/PartyRef'
         '@type':
