@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.33.0
+  version: 0.34.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -18,7 +18,8 @@ info:
     (0028), private locations (0029), and changing
     and removing a location (0030), and a place that is pending when
     its location changes (0031), and an organization that belongs to an organization (0032), and
-    changing and deleting one (0034).
+    changing and deleting one (0034), and the organizations where you are hr administrator in the
+    profile (0035).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -406,7 +407,12 @@ paths:
       summary: Read your user account and your individual (UC-FSA-15)
       description: |
         Only your own active user account. The answer has `individual`: your full name, your
-        contact media and the organizations you belong to now. Another person's user account
+        contact media and the organizations you belong to now, each in `relatedParty` with the
+        role `organization`. From 0.34.0 those where you are hr administrator are listed once more
+        with the role `hrAdministeredOrganization` (fsa-backend ADR 0035): there you manage
+        everything related to party, for example add an organization that belongs to one. An
+        organization that belongs to another isn't listed with that role; it follows the one at the
+        top. Another person's user account
         and an unknown id both answer 403. Every read is audited.
       responses:
         '200':
@@ -2595,8 +2601,8 @@ components:
           type: string
         role:
           type: string
-          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to.'
-          enum: [contact, organization]
+          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to, and from 0.34.0 `hrAdministeredOrganization` for one of those where you are hr administrator (only in your own profile).'
+          enum: [contact, organization, hrAdministeredOrganization]
         '@referredType':
           type: string
           enum: [Individual, Organization]
