@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.30.0
+  version: 0.31.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -17,7 +17,8 @@ info:
     organization, archiving and the facility administrator (0027), and a location as an address
     (0028), private locations (0029), and changing
     and removing a location (0030), and a place that is pending when
-    its location changes (0031). Data quality follows
+    its location changes (0031), and an organization that belongs to an organization (0032).
+    Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
@@ -1189,18 +1190,31 @@ paths:
     post:
       tags: [Party]
       operationId: createOrganization
-      summary: Add an existing organization as a contact (UC-FSA-13a, ADR 0017)
+      summary: Add an existing organization as a contact (UC-FSA-13a), or an organization that belongs to one (ADR 0032)
       description: |
-        Finds the organization by its organization number in its country of jurisdiction, where
-        the number is unique, and puts it in the caller's contact list, or, with `relatedParty`
-        role `owner`, in that of an organization the caller administers. Only organizations that
-        exist can be added. Every attempt is audited.
+        `OrganizationCreate`: finds the organization by its organization number in its country of
+        jurisdiction, where the number is unique, and puts it in the caller's contact list, or, with
+        `relatedParty` role `owner`, in that of an organization the caller administers. Only
+        organizations that exist can be added (ADR 0017).
+
+        `ChildOrganizationCreate` (0.31.0, ADR 0032): a request with
+        `organizationParentRelationship` creates a new organization that belongs to the given one,
+        such as a department or a team. It has only a `name`: no organization number and no
+        country of jurisdiction, and `isLegalEntity` is false. Only an hr administrator of the
+        parent organization may; a parent that itself belongs to an organization is decided by the
+        organization at the top. An unknown parent answers 403 like another organization's. The new
+        organization goes in the parent's contact list, with the hr administrator as its contact
+        person.
+
+        Every attempt is audited.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/OrganizationCreate'
+              oneOf:
+                - $ref: '#/components/schemas/OrganizationCreate'
+                - $ref: '#/components/schemas/ChildOrganizationCreate'
       responses:
         '201':
           description: Added.
@@ -1209,13 +1223,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/Organization'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: '`invalidContact`, or for `ChildOrganizationCreate` `invalidOrganization`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          description: |
+            `contactAccessDenied`, or for `ChildOrganizationCreate` `organizationAccessDenied`: not an
+            hr administrator of the parent organization, or an unknown parent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '409':
-          description: '`contactExists`: already among the contacts.'
+          description: |
+            `contactExists`: already among the contacts. `organizationNameInUse`: the parent already
+            has an organization with that name, case ignored (ADR 0032).
           content:
             application/json:
               schema:
@@ -2445,13 +2471,22 @@ components:
       description: |
         A TMF632 Organization. Its postal address is returned as a `postalAddress` contact
         medium without `street2`; it is a shared GeographicAddress (rules 189-191, 0.26.0).
+        An organization that belongs to another (0.31.0, ADR 0032) has an empty
+        `organizationIdentification`, `isLegalEntity` false and `organizationParentRelationship`.
       required: [id, name, organizationIdentification, contactMedium, relatedParty]
       properties:
         id:
           type: string
         name:
           type: string
-          description: The name registered at Bolagsverket.
+          description: |
+            The name registered at Bolagsverket; for an organization that belongs to another, the
+            name the hr administrator gave it.
+        isLegalEntity:
+          type: boolean
+          description: True when the organization has an organization number (0.31.0).
+        organizationParentRelationship:
+          $ref: '#/components/schemas/OrganizationParentRelationship'
         organizationIdentification:
           type: array
           items:
@@ -3937,6 +3972,51 @@ components:
           description: Without it, the caller's own contact list.
           items:
             $ref: '#/components/schemas/ContactListOwner'
+
+    OrganizationParentRelationship:
+      type: object
+      description: |
+        TMF632 OrganizationParentRelationship (0.31.0, ADR 0032): the organization this one
+        belongs to. Left out for an organization that belongs to none.
+      required: [relationshipType, organization]
+      properties:
+        relationshipType:
+          type: string
+          enum: [belongsTo]
+        organization:
+          $ref: '#/components/schemas/OrganizationRef'
+
+    OrganizationRef:
+      type: object
+      description: TMF632 OrganizationRef. `name` is returned, not needed in a request.
+      required: [id]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        '@referredType':
+          type: string
+          enum: [Organization]
+
+    ChildOrganizationCreate:
+      type: object
+      description: |
+        A new organization that belongs to another, such as a department or a team (0.31.0,
+        ADR 0032). No `organizationIdentification`, `countryOfJurisdiction` or `relatedParty`.
+      required: [name, organizationParentRelationship]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Camera department
+        isLegalEntity:
+          type: boolean
+          enum: [false]
+        organizationParentRelationship:
+          $ref: '#/components/schemas/OrganizationParentRelationship'
 
     OrganizationCreate:
       type: object
