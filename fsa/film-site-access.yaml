@@ -18,7 +18,8 @@ info:
     (0028), private locations (0029), and changing
     and removing a location (0030), and a place that is pending when
     its location changes (0031), and an organization that belongs to an organization (0032), and
-    changing and deleting one (0034).
+    changing and deleting one (0034), and the organizations whose customer has the user account's
+    tenant in the profile (0035).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -407,9 +408,11 @@ paths:
       description: |
         Only your own active user account. The answer has `individual`: your full name, your
         contact media and the organizations you belong to now, each in `relatedParty` with the
-        role `organization`. From 0.34.0 those in your user account's tenant are listed once more
-        with the role `tenantOrganization` (fsa-backend ADR 0035): there an hr administrator may,
-        for example, add an organization that belongs to one. Another person's user account
+        role `organization`. From 0.34.0 those whose customer has your user account's tenant are
+        listed once more with the role `tenantOrganization` (fsa-backend ADR 0035): there an hr
+        administrator may, for example, add an organization that belongs to one. An organization
+        has no tenant of its own; one that belongs to another reaches a tenant only via its top
+        organization's customer, so it is never listed with that role. Another person's user account
         and an unknown id both answer 403. Every read is audited.
       responses:
         '200':
@@ -2598,8 +2601,8 @@ components:
           type: string
         role:
           type: string
-          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to.'
-          enum: [contact, organization]
+          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to, and from 0.34.0 `tenantOrganization` for one of those whose customer has the user account''s tenant (only in your own profile).'
+          enum: [contact, organization, tenantOrganization]
         '@referredType':
           type: string
           enum: [Individual, Organization]
