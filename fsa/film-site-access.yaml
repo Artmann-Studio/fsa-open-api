@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.32.0
+  version: 0.33.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -17,7 +17,8 @@ info:
     organization, archiving and the facility administrator (0027), and a location as an address
     (0028), private locations (0029), and changing
     and removing a location (0030), and a place that is pending when
-    its location changes (0031), and an organization that belongs to an organization (0032).
+    its location changes (0031), and an organization that belongs to an organization (0032), and
+    changing and deleting one (0034).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1260,7 +1261,10 @@ paths:
       tags: [Party]
       operationId: getOrganization
       summary: One organization (ADR 0015)
-      description: An organization outside the caller's contact lists, or an unknown id, answers 403 (ADR 0017).
+      description: |
+        An organization outside the caller's contact lists, or an unknown id, answers 403 (ADR 0017).
+        From 0.33.0 it has `organizationChildRelationship`: the organizations that belong to it and
+        that the caller may read, by name (ADR 0034).
       responses:
         '200':
           description: The organization.
@@ -1273,16 +1277,66 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+    patch:
+      tags: [Party]
+      operationId: patchOrganization
+      summary: Change the name of an organization that belongs to another (ADR 0034)
+      description: |
+        Only `name`, and only for an organization that belongs to another (0.33.0). Only an hr
+        administrator of the parent organization. The name is unique within the parent, case
+        ignored. Every attempt is audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdate'
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: '`invalidOrganization`: no name, or something else than the name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          description: |
+            `organizationAccessDenied`: not an hr administrator of the parent, an organization that
+            belongs to none, or an unknown id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: '`organizationNameInUse`: the parent already has an organization with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
     delete:
       tags: [Party]
       operationId: deleteOrganization
-      summary: Remove the organization from the contacts (UC-FSA-13c, ADR 0017)
+      summary: Remove the organization from the contacts (UC-FSA-13c, ADR 0017), or delete one that belongs to another (ADR 0034)
       description: |
         Deletes the entry in the caller's contact list, or with `owner` in that of an
         organization the caller administers. The organization itself stays, with all its data. This
         departs from TMF632, where DELETE removes the party: contacts are internal, and the
         product owner decided on 2026-12-02 that this is how a contact is removed. Every attempt is
         audited.
+
+        From 0.33.0, an organization that belongs to another is deleted instead, with its entry in
+        the parent's contact list, when no party or anything else is linked to it: no personnel,
+        active or ended, no organization that belongs to it, no contact in its list, no place and no
+        location. Only an hr administrator of the parent (otherwise 403 `organizationAccessDenied`);
+        409 `organizationInUse` when something is linked (ADR 0034).
       parameters:
         - name: owner
           in: query
@@ -1301,6 +1355,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: '`notAContact`: not among the contacts, or no such organization.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: '`organizationInUse`: an organization that belongs to another has something linked to it (0.33.0).'
           content:
             application/json:
               schema:
@@ -2496,6 +2556,13 @@ components:
           description: True when the organization has an organization number (0.31.0).
         organizationParentRelationship:
           $ref: '#/components/schemas/OrganizationParentRelationship'
+        organizationChildRelationship:
+          type: array
+          description: |
+            The organizations that belong to this one and that the caller may read, by name. Only
+            when one organization is read; left out when there are none (0.33.0, ADR 0034).
+          items:
+            $ref: '#/components/schemas/OrganizationChildRelationship'
         organizationIdentification:
           type: array
           items:
@@ -3994,6 +4061,28 @@ components:
           enum: [belongsTo]
         organization:
           $ref: '#/components/schemas/OrganizationRef'
+
+    OrganizationChildRelationship:
+      type: object
+      description: TMF632 OrganizationChildRelationship (0.33.0, ADR 0034).
+      required: [relationshipType, organization]
+      properties:
+        relationshipType:
+          type: string
+          enum: [contains]
+        organization:
+          $ref: '#/components/schemas/OrganizationRef'
+
+    OrganizationUpdate:
+      type: object
+      description: A new name for an organization that belongs to another (0.33.0, ADR 0034). Nothing else.
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
 
     OrganizationRef:
       type: object
