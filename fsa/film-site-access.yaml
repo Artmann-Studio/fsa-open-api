@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.29.0
+  version: 0.30.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -16,7 +16,8 @@ info:
     individuals into an organization (0025), adding a location (0026) and places for another
     organization, archiving and the facility administrator (0027), and a location as an address
     (0028), private locations (0029), and changing
-    and removing a location (0030). Data quality follows
+    and removing a location (0030), and a place that is pending when
+    its location changes (0031). Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
@@ -771,7 +772,8 @@ paths:
       description: |
         The owner named in `relatedParty` gets the given address instead. The shared address itself
         isn't changed, since others may have it: the answer may have another `id`. An equal address
-        is reused (rule 190). A place that got its address from the location keeps it. For an
+        is reused (rule 190). A place that got its address from the location keeps it, and the
+        organization's places with the old address get `status: pending` (ADR 0031). For an
         organization a facility administrator who belongs to it may; for a private location the
         person themself. Audited.
       requestBody:
@@ -806,7 +808,7 @@ paths:
       summary: Remove a location (UC-FSA-7c for a location, fsa-backend ADR 0030)
       description: |
         The owner's link to the address ends; the history and the shared address are kept. A place
-        keeps its address. Who may is as for changing it. Audited.
+        keeps its address, and the organization's places with it get `status: pending` (ADR 0031). Who may is as for changing it. Audited.
       parameters:
         - name: owner
           in: query
@@ -2869,8 +2871,11 @@ components:
           type: string
         status:
           type: string
-          enum: [active, archived]
-          description: An archived place is kept but can't be changed (ADR 0027).
+          enum: [active, pending, archived]
+          description: |
+            An archived place is kept but can't be changed (ADR 0027). A pending place's location
+            was changed or removed; it is active again when a facility administrator saves it
+            (ADR 0031).
         relatedParty:
           type: array
           description: |

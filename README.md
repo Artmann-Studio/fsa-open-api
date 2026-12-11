@@ -69,7 +69,7 @@ it are the ADRs in fsa-backend, `doc/decisions`.
 
 It also holds the subset of TM Forum resources that the backend implements, in the TM Forum
 shape, for example parties and party roles (TMF632, TMF669) and, from version 0.21.0,
-locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026), and from 0.25.0 archiving them and places for another organization (ADR 0027). From 0.26.0 an organization's postal address is a shared address without `street2`, like an individual's. From 0.27.0 a location is an address an organization added, TMF673 `geographicAddress`, and a place points to one or adds one (ADR 0028). From 0.28.0 a location may be private, owned by an `Individual` (ADR 0029). From 0.29.0 a location is changed and removed (ADR 0030).
+locations as TMF674 `geographicSite` (UC-FSA-7a, fsa-backend ADR 0026), and from 0.25.0 archiving them and places for another organization (ADR 0027). From 0.26.0 an organization's postal address is a shared address without `street2`, like an individual's. From 0.27.0 a location is an address an organization added, TMF673 `geographicAddress`, and a place points to one or adds one (ADR 0028). From 0.28.0 a location may be private, owned by an `Individual` (ADR 0029). From 0.29.0 a location is changed and removed (ADR 0030). From 0.30.0 a place is pending when its location changes (ADR 0031).
 
 The backend implements it in `src/Api/Endpoints`. Change the definition here first, then the
 backend and the app.
