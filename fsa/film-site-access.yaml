@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.37.0
+  version: 0.38.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -21,7 +21,8 @@ info:
     changing and deleting one (0034), and the organizations where you are hr administrator in the
     profile (0035). From 0.35.0 nothing in the API names a tenant: the error code
     `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
-    activities (0037), and from 0.37.0 access requests (0038).
+    activities (0037), from 0.37.0 access requests (0038), and from 0.38.0 approving,
+    declining and revoking them (0039).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1126,8 +1127,14 @@ paths:
         kept. `place` replaces all places; an empty list removes them. An empty `description`
         removes the description. The owner can't be changed. Who may is the same as adding:
         everyone who belongs to the owner organization. Anyone else and an unknown id answer
-        the same 403. The activity keeps its id. Audited. An access request can't be changed in
-        version 0.6: 400 (ADR 0038).
+        the same 403. The activity keeps its id. Audited.
+
+        **An access request** changes only its `state` (ADR 0039), given alone:
+        `pending` to `acknowledged` (approved) or `rejected` (declined), and `acknowledged` to
+        `cancelled` (revoked). The host decides: everyone who belongs to the activity's
+        organization, but never the visitor of the request.
+        Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
+        an unknown id answer the same 403. Audited.
       requestBody:
         required: true
         content:
@@ -1148,7 +1155,10 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`activityExists`: the organization already has an activity with that name.'
+          description: |
+            `activityExists`: the organization already has an activity with that name.
+            `invalidStateChange`: the access request can't go from its state to the one given,
+            for example because someone else decided it first.
           content:
             application/json:
               schema:
@@ -3488,7 +3498,8 @@ components:
         The state of an access request (TMF713 WorkStateType, ADR 0038). The app shows the
         business terms: `pending` is *pending* (1257), `acknowledged` *approved* (1258),
         `rejected` *declined* (1259) and `cancelled` *revoked* (1260). An access request is
-        `pending` when added; the other states come with UC-FSA-5b and UC-FSA-16.
+        `pending` when added; the host approves or declines it (UC-FSA-5b) and revokes an
+        approved one (UC-FSA-16, ADR 0039).
       enum: [pending, acknowledged, rejected, cancelled]
 
     WorkRef:
@@ -3633,8 +3644,13 @@ components:
 
     WorkUpdate:
       type: object
+      description: |
+        For an activity: name, description, period and places. For an access request: only
+        `state` (ADR 0039).
       minProperties: 1
       properties:
+        state:
+          $ref: '#/components/schemas/WorkStateType'
         name:
           type: string
           minLength: 1
