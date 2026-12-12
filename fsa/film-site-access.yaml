@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.42.0
+  version: 0.43.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -24,7 +24,8 @@ info:
     activities (0037), from 0.37.0 access requests (0038), from 0.38.0 approving,
     declining and revoking them (0039), from 0.39.0 the approvers an activity names (0040), and
     from 0.40.0 locations for everyone in the organization and activities at locations (0041),
-    and from 0.42.0 a visitor without a user account (0043).
+    from 0.42.0 a visitor without a user account (0043), and from 0.43.0 the visitor invited by
+    email (0045).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1063,7 +1064,10 @@ paths:
         out; the access request gets the activity's name. `deliveryTimeSlot` is required, within
         the activity's period when it has one. `place` names some of the activity's places;
         left out, all of them. The state is `pending`; it can't be given. The visitor becomes a
-        contact of the organization. Audited.
+        contact of the organization. Audited. The visitor is then invited by email, with or without a
+        user account (UC-FSA-28, 0.43.0, ADR 0045): who invites, the activity, when, where and the
+        host's email address. A visitor without an email address gets none, and a failure to send
+        never undoes the access request.
       requestBody:
         required: true
         content:
