@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.38.0
+  version: 0.39.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -21,8 +21,8 @@ info:
     changing and deleting one (0034), and the organizations where you are hr administrator in the
     profile (0035). From 0.35.0 nothing in the API names a tenant: the error code
     `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
-    activities (0037), from 0.37.0 access requests (0038), and from 0.38.0 approving,
-    declining and revoking them (0039).
+    activities (0037), from 0.37.0 access requests (0038), from 0.38.0 approving,
+    declining and revoking them (0039), and from 0.39.0 the approvers an activity names (0040).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1093,7 +1093,8 @@ paths:
           description: |
             `unknownPlace`: a place that isn't an active place of the owner's customer, or, for
             an access request, not one of the activity's places. `unknownVisitor`: no individual
-            with a user account has that id.
+            with a user account has that id. `unknownApprover`: an approver who can't be named
+            (see `WorkCreate`).
           content:
             application/json:
               schema:
@@ -1164,7 +1165,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: '`unknownPlace`: a place that isn''t an active place of the owner''s customer.'
+          description: |
+            `unknownPlace`: a place that isn't an active place of the owner's customer.
+            `unknownApprover`: an approver who can't be named (see `WorkCreate`).
           content:
             application/json:
               schema:
@@ -3580,8 +3583,10 @@ components:
         relatedParty:
           type: array
           description: |
-            The organization that owns the activity, with role `owner` and its name. An access
-            request also has its visitor, an `Individual` with role `visitor` and full name.
+            The organization that owns the activity, with role `owner` and its name. An activity
+            also has its approvers, role `approver` (ADR 0040); none means the host approves. An
+            access request also has its visitor, an `Individual` with role `visitor` and full
+            name.
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         place:
@@ -3602,6 +3607,19 @@ components:
         An activity needs `name` and its owner in `relatedParty`. An access request needs
         `workRelationship`, `deliveryTimeSlot` and its visitor in `relatedParty`, and has no
         `name` or `state`.
+
+        **Approvers** (ADR 0040): an activity may also name who approves its access requests,
+        with role `approver`. An approver is always an individual: either one or more
+        `Individual` entries, or one `Organization`, whose individuals approve, optionally with
+        a `partyRoleSpecification`, so that only those with an active party role of it there
+        approve. Not a mix (400). None named: the host approves (ADR 0039).
+
+        The organizations that may be named are the owner, an organization that belongs to it
+        and one that manages one of the activity's places. A named individual has a user account
+        and belongs to one of them; a role is one available in the organization. Otherwise 422
+        `unknownApprover`. Named approvers approve and decline instead of the host; the host and
+        the approvers revoke; nobody decides on their own request. An approver outside the owner
+        organization sees the activity's access requests, not the activity.
       required: [workType, relatedParty]
       properties:
         name:
@@ -3625,10 +3643,10 @@ components:
         relatedParty:
           type: array
           description: |
-            Exactly one: for an activity the owner organization, with role `owner`; for an
-            access request the visitor, an `Individual` with role `visitor`.
+            For an activity the owner organization, with role `owner`, and its approvers, role
+            `approver`; for an access request exactly one, the visitor, an `Individual` with
+            role `visitor`.
           minItems: 1
-          maxItems: 1
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         place:
@@ -3645,10 +3663,18 @@ components:
     WorkUpdate:
       type: object
       description: |
-        For an activity: name, description, period and places. For an access request: only
-        `state` (ADR 0039).
+        For an activity: name, description, period, places and approvers. For an access
+        request: only `state` (ADR 0039).
       minProperties: 1
       properties:
+        relatedParty:
+          type: array
+          description: |
+            For an activity, only entries with role `approver`: they replace its approvers, as
+            in `WorkCreate`. Empty makes the host the approver again (ADR 0040). The owner
+            can't be changed.
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         state:
           $ref: '#/components/schemas/WorkStateType'
         name:
@@ -4300,10 +4326,23 @@ components:
       properties:
         role:
           type: string
-          enum: [organization, owner, manager]
-          description: '`organization` on a party role; `owner` on an organization''s own party role specification and on a place; `manager` on a place (ADR 0027).'
+          enum: [organization, owner, manager, visitor, approver]
+          description: '`organization` on a party role; `owner` on an organization''s own party role specification, a place and an activity; `manager` on a place (ADR 0027); `visitor` on an access request (ADR 0038); `approver` on an activity (ADR 0040).'
         partyOrPartyRole:
           $ref: '#/components/schemas/PartyRef'
+        partyRoleSpecification:
+          type: object
+          description: |
+            FSA extension, only on an activity's `approver` that is an `Organization`: only
+            the individuals with an active party role of this specification there approve
+            (ADR 0040). TMF669 has no such reference on a related party. A request gives the
+            id; a response also the name.
+          required: [id]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
         '@type':
           type: string
           enum: [RelatedPartyOrPartyRole]
