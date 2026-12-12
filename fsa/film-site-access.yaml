@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.39.0
+  version: 0.40.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -22,7 +22,8 @@ info:
     profile (0035). From 0.35.0 nothing in the API names a tenant: the error code
     `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
     activities (0037), from 0.37.0 access requests (0038), from 0.38.0 approving,
-    declining and revoking them (0039), and from 0.39.0 the approvers an activity names (0040).
+    declining and revoking them (0039), from 0.39.0 the approvers an activity names (0040), and
+    from 0.40.0 locations for everyone in the organization and activities at locations (0041).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -739,10 +740,11 @@ paths:
     post:
       tags: [Location]
       operationId: createGeographicAddress
-      summary: Add a location for an organization, or a private one (UC-FSA-7a, TMF673, fsa-backend ADR 0028, 0029)
+      summary: Add a location for an organization, or a private one (UC-FSA-7a, TMF673, fsa-backend ADR 0028, 0029, 0041)
       description: |
-        For an organization: only a facility administrator who belongs to it may, when its customer
-        is set up. Anyone else and an unknown organization get the same 403. For an `Individual`:
+        For an organization: everyone who belongs to it may, when its customer is set up; no
+        system role is needed (0.40.0, ADR 0041). Anyone else and an unknown organization get the
+        same 403. Changing and removing it still need a facility administrator (ADR 0030). For an `Individual`:
         a private location, which anyone signed in may add for themself only (0.28.0). An equal
         address that already exists, compared ignoring case and spaces, is reused (rule 190).
         Audited.
@@ -1091,8 +1093,9 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: |
-            `unknownPlace`: a place that isn't an active place of the owner's customer, or, for
-            an access request, not one of the activity's places. `unknownVisitor`: no individual
+            `unknownPlace`: a place that isn't an active place of the owner's customer, a location
+            the owner doesn't have, or, for an access request, not one of the activity's places
+            and locations. `unknownVisitor`: no individual
             with a user account has that id. `unknownApprover`: an approver who can't be named
             (see `WorkCreate`).
           content:
@@ -1166,8 +1169,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: |
-            `unknownPlace`: a place that isn't an active place of the owner's customer.
-            `unknownApprover`: an approver who can't be named (see `WorkCreate`).
+            `unknownPlace`: a place that isn't an active place of the owner's customer, or a
+            location the owner doesn't have. `unknownApprover`: an approver who can't be named (see `WorkCreate`).
           content:
             application/json:
               schema:
@@ -3540,20 +3543,25 @@ components:
 
     RelatedPlaceRef:
       type: object
-      description: A place where the activity takes place (semantic relation 15).
+      description: |
+        A place where the activity takes place (semantic relation 15), or a location: an address
+        the owner organization has (`GeographicAddress`, 0.40.0, ADR 0041). An access request
+        takes some or all of its activity's places and locations; none named means all.
       required: [id, role, '@referredType']
       properties:
         id:
           type: string
         name:
           type: string
-          description: The place's name. Answered, ignored in a request.
+          description: |
+            The place's name, or the location's street and city. Answered, ignored in a request.
+            Missing for a location the organization no longer has.
         role:
           type: string
           enum: [location]
         '@referredType':
           type: string
-          enum: [GeographicSite]
+          enum: [GeographicSite, GeographicAddress]
 
     Work:
       type: object
