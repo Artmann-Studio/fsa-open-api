@@ -4,6 +4,15 @@ ActivityAssignment is modelled after TM Forum Work Management (TMF713). This doc
 
 This is a **proposal**. The mapping isn't in Encyclopedia Galactica yet, and the open questions at the end need an answer from the model owner before the API is defined.
 
+## Built so far
+
+From fsa-open-api 0.36.0 (fsa-backend ADR 0037, version 0.5 of the MVP roadmap), activities are
+`Work` with `workType` `activity` in the FSA API at `/work`, not under `/tmf-api/workManagement/v4`.
+Two things differ from the proposal below: the owner organization is `relatedParty` with role
+`owner` as `RelatedPartyOrPartyRole`, like a place; and `place[]` holds references to places
+(`@referredType: GeographicSite`), not addresses as values. The schedule, people, resources,
+equipment and access points aren't built yet.
+
 ## Sources
 
 - Information object ActivityAssignment (ID 23): *who should be at a location and an access point at a certain time period, with optional resources.* Status Verified. Its `Standard` column is `Falskt` and has no TM Forum reference (see question 1).

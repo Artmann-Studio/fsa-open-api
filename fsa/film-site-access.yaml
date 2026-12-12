@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.35.0
+  version: 0.36.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -20,7 +20,8 @@ info:
     its location changes (0031), and an organization that belongs to an organization (0032), and
     changing and deleting one (0034), and the organizations where you are hr administrator in the
     profile (0035). From 0.35.0 nothing in the API names a tenant: the error code
-    `organizationHasNoTenant` is now `organizationCustomerNotSetUp`.
+    `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
+    activities (0037).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -49,6 +50,10 @@ tags:
       Places and sub-places as TMF674 GeographicSite: add (UC-FSA-7a), change (UC-FSA-7b),
       archive and read (fsa-backend ADR 0026, 0027), also a place created for another
       organization, and a location's emergency area.
+  - name: Activity
+    description: |
+      Activities as TMF713 Work, the information object ActivityAssignment (fsa-backend ADR
+      0037): list (UC-FSA-3), add (UC-FSA-9a), change (UC-FSA-9b) and delete (UC-FSA-9c).
   - name: Specification
     description: Reference data that describes what can exist, kept in configuration (ADR 0008). Not shown as an area of the app.
   - name: Permission
@@ -1004,6 +1009,153 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /work:
+    get:
+      tags: [Activity]
+      operationId: listWork
+      summary: List the activities the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037)
+      description: |
+        In version 0.5, the activities of the organizations the caller belongs to. Someone who
+        belongs to no such organization gets an empty list. Who else may see an activity, for
+        example someone with access to it, comes with access requests in version 0.6.
+      parameters:
+        - name: workType
+          in: query
+          required: false
+          description: Only work of this type. In version 0.5 every work is an activity.
+          schema:
+            $ref: '#/components/schemas/WorkType'
+      responses:
+        '200':
+          description: The activities.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Work'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+    post:
+      tags: [Activity]
+      operationId: createWork
+      summary: Add an activity (UC-FSA-9a, TMF713)
+      description: |
+        Names its organization as `relatedParty` with role `owner`, which owns the activity.
+        Everyone who belongs to the organization may add one. Anyone
+        else, an unknown organization and an organization whose customer isn't set up yet
+        answer the same 403.
+
+        The name is trimmed, 1–255 characters, and unique within the organization, ignoring
+        case and accents (the business key, ADR 0037). Each place must be an active place of
+        the owner's customer. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`activityExists`: the organization already has an activity with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`unknownPlace`: a place that isn''t an active place of the owner''s customer.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /work/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Activity]
+      operationId: retrieveWork
+      summary: Read one activity (UC-FSA-3, TMF713)
+      description: The same visibility as the list. Any other id answers 403.
+      responses:
+        '200':
+          description: The activity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [Activity]
+      operationId: patchWork
+      summary: Change an activity (UC-FSA-9b, TMF713)
+      description: |
+        Changes the name, the description, the places and the period. A property left out is
+        kept. `place` replaces all places; an empty list removes them. An empty `description`
+        removes the description. The owner can't be changed. Who may is the same as adding:
+        everyone who belongs to the owner organization. Anyone else and an unknown id answer
+        the same 403. The activity keeps its id. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkUpdate'
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`activityExists`: the organization already has an activity with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`unknownPlace`: a place that isn''t an active place of the owner''s customer.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Activity]
+      operationId: deleteWork
+      summary: Delete an activity (UC-FSA-9c, TMF713)
+      description: |
+        Removes the activity and frees its name. Who may is the same as adding. Anyone else and
+        an unknown id answer the same 403. Audited.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /individual:
     get:
@@ -3291,6 +3443,132 @@ components:
           enum: [GeographicLocation]
 
     # MARK: Customer
+
+    # MARK: Activity
+
+    WorkType:
+      type: string
+      description: |
+        Which kind of ActivityAssignment the work is (ADR 0037). In version 0.5 only `activity`;
+        `accessRequest` comes in version 0.6.
+      enum: [activity]
+
+    TimePeriod:
+      type: object
+      required: [startDateTime, endDateTime]
+      properties:
+        startDateTime:
+          type: string
+          format: date-time
+        endDateTime:
+          type: string
+          format: date-time
+          description: After `startDateTime`.
+
+    RelatedPlaceRef:
+      type: object
+      description: A place where the activity takes place (semantic relation 15).
+      required: [id, role, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: The place's name. Answered, ignored in a request.
+        role:
+          type: string
+          enum: [location]
+        '@referredType':
+          type: string
+          enum: [GeographicSite]
+
+    Work:
+      type: object
+      description: |
+        An activity: the information object ActivityAssignment with `workType` `activity`, as a
+        TMF713 `Work` (fsa-open-api `docs/activity-assignment.md`, fsa-backend ADR 0037).
+      required: [id, name, workType, relatedParty, place, '@type', '@baseType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          example: Krapperup summer shoot
+        description:
+          type: string
+        workType:
+          $ref: '#/components/schemas/WorkType'
+        deliveryTimeSlot:
+          $ref: '#/components/schemas/TimePeriod'
+        relatedParty:
+          type: array
+          description: The organization that owns the activity, with role `owner` and its name.
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
+        place:
+          type: array
+          description: The places, with their names. Empty when none is named.
+          items:
+            $ref: '#/components/schemas/RelatedPlaceRef'
+        '@type':
+          type: string
+          enum: [ActivityAssignment]
+        '@baseType':
+          type: string
+          enum: [Work]
+
+    WorkCreate:
+      type: object
+      required: [name, workType, relatedParty]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+        workType:
+          $ref: '#/components/schemas/WorkType'
+        deliveryTimeSlot:
+          $ref: '#/components/schemas/TimePeriod'
+        relatedParty:
+          type: array
+          description: Exactly one, the owner organization, with role `owner`.
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/RelatedPartyOrPartyRole'
+        place:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedPlaceRef'
+        '@type':
+          type: string
+          enum: [ActivityAssignment]
+        '@baseType':
+          type: string
+          enum: [Work]
+
+    WorkUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+          description: Empty removes the description.
+        deliveryTimeSlot:
+          $ref: '#/components/schemas/TimePeriod'
+        place:
+          type: array
+          description: Replaces all places. Empty removes them.
+          items:
+            $ref: '#/components/schemas/RelatedPlaceRef'
 
     Customer:
       type: object
