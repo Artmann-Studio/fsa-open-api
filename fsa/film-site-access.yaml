@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.40.0
+  version: 0.41.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -23,7 +23,8 @@ info:
     `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
     activities (0037), from 0.37.0 access requests (0038), from 0.38.0 approving,
     declining and revoking them (0039), from 0.39.0 the approvers an activity names (0040), and
-    from 0.40.0 locations for everyone in the organization and activities at locations (0041).
+    from 0.40.0 locations for everyone in the organization and activities at locations (0041),
+    and from 0.41.0 a visitor without a user account (0042).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1056,9 +1057,9 @@ paths:
 
         **An access request** (`workType` `accessRequest`, ADR 0038) is part of one activity:
         `workRelationship` with `relationshipType` `isPartOf` and the activity. It names one
-        visitor as `relatedParty` with role `visitor`, an `Individual` with a user account,
-        found among the organization's contacts. Who may: everyone who belongs to the activity's
-        organization; anyone else and an unknown activity answer the same 403. `name` is left
+        visitor as `relatedParty` with role `visitor`: any `Individual`, with or without a user
+        account, whoever's contact they are (0.41.0, ADR 0042). Who may: everyone who belongs
+        to the activity's organization; anyone else and an unknown activity answer the same 403. `name` is left
         out; the access request gets the activity's name. `deliveryTimeSlot` is required, within
         the activity's period when it has one. `place` names some of the activity's places;
         left out, all of them. The state is `pending`; it can't be given. The visitor becomes a
@@ -1096,7 +1097,7 @@ paths:
             `unknownPlace`: a place that isn't an active place of the owner's customer, a location
             the owner doesn't have, or, for an access request, not one of the activity's places
             and locations. `unknownVisitor`: no individual
-            with a user account has that id. `unknownApprover`: an approver who can't be named
+            has that id. `unknownApprover`: an approver who can't be named
             (see `WorkCreate`).
           content:
             application/json:
