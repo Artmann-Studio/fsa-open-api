@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.36.0
+  version: 0.37.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -21,7 +21,7 @@ info:
     changing and deleting one (0034), and the organizations where you are hr administrator in the
     profile (0035). From 0.35.0 nothing in the API names a tenant: the error code
     `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
-    activities (0037).
+    activities (0037), and from 0.37.0 access requests (0038).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1014,21 +1014,21 @@ paths:
     get:
       tags: [Activity]
       operationId: listWork
-      summary: List the activities the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037)
+      summary: List the activities and access requests the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037, 0038)
       description: |
-        In version 0.5, the activities of the organizations the caller belongs to. Someone who
-        belongs to no such organization gets an empty list. Who else may see an activity, for
-        example someone with access to it, comes with access requests in version 0.6.
+        The activities and access requests of the organizations the caller belongs to, and the
+        access requests where the caller is the visitor (ADR 0038). Someone who sees none gets
+        an empty list.
       parameters:
         - name: workType
           in: query
           required: false
-          description: Only work of this type. In version 0.5 every work is an activity.
+          description: Only work of this type, `activity` or `accessRequest`.
           schema:
             $ref: '#/components/schemas/WorkType'
       responses:
         '200':
-          description: The activities.
+          description: The activities and access requests.
           content:
             application/json:
               schema:
@@ -1040,9 +1040,9 @@ paths:
     post:
       tags: [Activity]
       operationId: createWork
-      summary: Add an activity (UC-FSA-9a, TMF713)
+      summary: Add an activity (UC-FSA-9a) or an access request (UC-FSA-4b), TMF713
       description: |
-        Names its organization as `relatedParty` with role `owner`, which owns the activity.
+        **An activity** (`workType` `activity`, ADR 0037) names its organization as `relatedParty` with role `owner`, which owns the activity.
         Everyone who belongs to the organization may add one. Anyone
         else, an unknown organization and an organization whose customer isn't set up yet
         answer the same 403.
@@ -1050,6 +1050,16 @@ paths:
         The name is trimmed, 1–255 characters, and unique within the organization, ignoring
         case and accents (the business key, ADR 0037). Each place must be an active place of
         the owner's customer. Audited.
+
+        **An access request** (`workType` `accessRequest`, ADR 0038) is part of one activity:
+        `workRelationship` with `relationshipType` `isPartOf` and the activity. It names one
+        visitor as `relatedParty` with role `visitor`, an `Individual` with a user account,
+        found among the organization's contacts. Who may: everyone who belongs to the activity's
+        organization; anyone else and an unknown activity answer the same 403. `name` is left
+        out; the access request gets the activity's name. `deliveryTimeSlot` is required, within
+        the activity's period when it has one. `place` names some of the activity's places;
+        left out, all of them. The state is `pending`; it can't be given. The visitor becomes a
+        contact of the organization. Audited.
       requestBody:
         required: true
         content:
@@ -1070,13 +1080,19 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`activityExists`: the organization already has an activity with that name.'
+          description: |
+            `activityExists`: the organization already has an activity with that name.
+            `accessRequestExists`: the visitor already has a pending or approved access request
+            for the activity.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: '`unknownPlace`: a place that isn''t an active place of the owner''s customer.'
+          description: |
+            `unknownPlace`: a place that isn't an active place of the owner's customer, or, for
+            an access request, not one of the activity's places. `unknownVisitor`: no individual
+            with a user account has that id.
           content:
             application/json:
               schema:
@@ -1088,11 +1104,11 @@ paths:
     get:
       tags: [Activity]
       operationId: retrieveWork
-      summary: Read one activity (UC-FSA-3, TMF713)
+      summary: Read one activity or access request (UC-FSA-3, TMF713)
       description: The same visibility as the list. Any other id answers 403.
       responses:
         '200':
-          description: The activity.
+          description: The activity or access request.
           content:
             application/json:
               schema:
@@ -1110,7 +1126,8 @@ paths:
         kept. `place` replaces all places; an empty list removes them. An empty `description`
         removes the description. The owner can't be changed. Who may is the same as adding:
         everyone who belongs to the owner organization. Anyone else and an unknown id answer
-        the same 403. The activity keeps its id. Audited.
+        the same 403. The activity keeps its id. Audited. An access request can't be changed in
+        version 0.6: 400 (ADR 0038).
       requestBody:
         required: true
         content:
@@ -1145,10 +1162,14 @@ paths:
     delete:
       tags: [Activity]
       operationId: deleteWork
-      summary: Delete an activity (UC-FSA-9c, TMF713)
+      summary: Delete an activity (UC-FSA-9c) or a pending access request (UC-FSA-4b), TMF713
       description: |
         Removes the activity and frees its name. Who may is the same as adding. Anyone else and
         an unknown id answer the same 403. Audited.
+
+        An activity with access requests can't be deleted. An access request is deleted only
+        while it is `pending`; an approved one is revoked instead (UC-FSA-16, ADR 0038). The
+        visitor stays a contact of the organization.
       responses:
         '204':
           description: Deleted.
@@ -1156,6 +1177,14 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `activityHasAccessRequests`: the activity has access requests.
+            `accessRequestNotPending`: the access request has been decided.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individual:
     get:
@@ -3449,9 +3478,39 @@ components:
     WorkType:
       type: string
       description: |
-        Which kind of ActivityAssignment the work is (ADR 0037). In version 0.5 only `activity`;
-        `accessRequest` comes in version 0.6.
-      enum: [activity]
+        Which kind of ActivityAssignment the work is: an `activity` (ADR 0037) or an
+        `accessRequest` that is part of one (ADR 0038).
+      enum: [activity, accessRequest]
+
+    WorkStateType:
+      type: string
+      description: |
+        The state of an access request (TMF713 WorkStateType, ADR 0038). The app shows the
+        business terms: `pending` is *pending* (1257), `acknowledged` *approved* (1258),
+        `rejected` *declined* (1259) and `cancelled` *revoked* (1260). An access request is
+        `pending` when added; the other states come with UC-FSA-5b and UC-FSA-16.
+      enum: [pending, acknowledged, rejected, cancelled]
+
+    WorkRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: Answered, ignored in a request.
+
+    WorkRelationship:
+      type: object
+      description: The activity an access request is part of (semantic relation 20).
+      required: [relationshipType, work]
+      properties:
+        relationshipType:
+          type: string
+          enum: [isPartOf]
+        work:
+          $ref: '#/components/schemas/WorkRef'
 
     TimePeriod:
       type: object
@@ -3485,8 +3544,8 @@ components:
     Work:
       type: object
       description: |
-        An activity: the information object ActivityAssignment with `workType` `activity`, as a
-        TMF713 `Work` (fsa-open-api `docs/activity-assignment.md`, fsa-backend ADR 0037).
+        An activity or an access request: the information object ActivityAssignment as a TMF713
+        `Work` (fsa-open-api `docs/activity-assignment.md`, fsa-backend ADR 0037, 0038).
       required: [id, name, workType, relatedParty, place, '@type', '@baseType']
       properties:
         id:
@@ -3498,11 +3557,20 @@ components:
           type: string
         workType:
           $ref: '#/components/schemas/WorkType'
+        state:
+          $ref: '#/components/schemas/WorkStateType'
         deliveryTimeSlot:
           $ref: '#/components/schemas/TimePeriod'
+        workRelationship:
+          type: array
+          description: For an access request, the activity it is part of. Left out for an activity.
+          items:
+            $ref: '#/components/schemas/WorkRelationship'
         relatedParty:
           type: array
-          description: The organization that owns the activity, with role `owner` and its name.
+          description: |
+            The organization that owns the activity, with role `owner` and its name. An access
+            request also has its visitor, an `Individual` with role `visitor` and full name.
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         place:
@@ -3519,7 +3587,11 @@ components:
 
     WorkCreate:
       type: object
-      required: [name, workType, relatedParty]
+      description: |
+        An activity needs `name` and its owner in `relatedParty`. An access request needs
+        `workRelationship`, `deliveryTimeSlot` and its visitor in `relatedParty`, and has no
+        `name` or `state`.
+      required: [workType, relatedParty]
       properties:
         name:
           type: string
@@ -3532,9 +3604,18 @@ components:
           $ref: '#/components/schemas/WorkType'
         deliveryTimeSlot:
           $ref: '#/components/schemas/TimePeriod'
+        workRelationship:
+          type: array
+          description: For an access request, exactly one, `isPartOf` its activity.
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/WorkRelationship'
         relatedParty:
           type: array
-          description: Exactly one, the owner organization, with role `owner`.
+          description: |
+            Exactly one: for an activity the owner organization, with role `owner`; for an
+            access request the visitor, an `Individual` with role `visitor`.
           minItems: 1
           maxItems: 1
           items:

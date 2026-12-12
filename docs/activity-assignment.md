@@ -13,6 +13,11 @@ Two things differ from the proposal below: the owner organization is `relatedPar
 (`@referredType: GeographicSite`), not addresses as values. The schedule, people, resources,
 equipment and access points aren't built yet.
 
+From 0.37.0 (ADR 0038, version 0.6) an access request is `Work` with `workType`
+`accessRequest`: `workRelationship` `isPartOf` its activity, the visitor as `relatedParty` with
+role `visitor`, some or all of the activity's places, a `deliveryTimeSlot` and `state` `pending`.
+Access points aren't used yet; the request gives access to places.
+
 ## Sources
 
 - Information object ActivityAssignment (ID 23): *who should be at a location and an access point at a certain time period, with optional resources.* Status Verified. Its `Standard` column is `Falskt` and has no TM Forum reference (see question 1).
