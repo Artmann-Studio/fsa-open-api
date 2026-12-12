@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.40.0
+  version: 0.41.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -23,7 +23,8 @@ info:
     `organizationHasNoTenant` is now `organizationCustomerNotSetUp`. From 0.36.0
     activities (0037), from 0.37.0 access requests (0038), from 0.38.0 approving,
     declining and revoking them (0039), from 0.39.0 the approvers an activity names (0040), and
-    from 0.40.0 locations for everyone in the organization and activities at locations (0041).
+    from 0.40.0 locations for everyone in the organization and activities at locations (0041),
+    and from 0.41.0 private activities, owned by an individual (0042).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -3591,8 +3592,8 @@ components:
         relatedParty:
           type: array
           description: |
-            The organization that owns the activity, with role `owner` and its name. An activity
-            also has its approvers, role `approver` (ADR 0040); none means the host approves. An
+            The organization that owns the activity, with role `owner` and its name, or for a
+            private activity the `Individual` who owns it (0.41.0, ADR 0042). An activity also has its approvers, role `approver` (ADR 0040); none means the host approves. An
             access request also has its visitor, an `Individual` with role `visitor` and full
             name.
           items:
@@ -3628,6 +3629,13 @@ components:
         `unknownApprover`. Named approvers approve and decline instead of the host; the host and
         the approvers revoke; nobody decides on their own request. An approver outside the owner
         organization sees the activity's access requests, not the activity.
+
+        **A private activity** (0.41.0, ADR 0042): the owner is the caller's own `Individual`,
+        which anyone signed in may add, for themself only; another individual is 403. It takes
+        place only at the person's private locations (`GeographicAddress`); a place is 422
+        `unknownPlace`. It names no approvers (422 `unknownApprover`): the person decides alone,
+        and only they see, change and delete it. They can't invite themself (422
+        `unknownVisitor`).
       required: [workType, relatedParty]
       properties:
         name:
@@ -3651,7 +3659,8 @@ components:
         relatedParty:
           type: array
           description: |
-            For an activity the owner organization, with role `owner`, and its approvers, role
+            For an activity the owner, an organization or the caller's own `Individual` (ADR 0042),
+            with role `owner`, and its approvers, role
             `approver`; for an access request exactly one, the visitor, an `Individual` with
             role `visitor`.
           minItems: 1
