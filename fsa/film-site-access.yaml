@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.46.0
+  version: 0.47.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1151,6 +1151,12 @@ paths:
         everyone who belongs to the owner organization. Anyone else and an unknown id answer
         the same 403. The activity keeps its id. Audited.
 
+        Its pending and approved access requests follow it (ADR 0047): a start or end that was
+        the activity's becomes the new one, any other moves by as much as the start, cut to the
+        new period. An approval whose start moves to a time still ahead becomes `pending` again.
+        A request with none of its places left is `cancelled` (revoked). A new name is shown on
+        them without an email; every other change emails the visitor.
+
         **An access request** changes only its `state` (ADR 0039), given alone:
         `pending` to `acknowledged` (approved) or `rejected` (declined), and `acknowledged` to
         `cancelled` (revoked). The host decides: everyone who belongs to the activity's
@@ -1201,19 +1207,21 @@ paths:
         Removes the activity and frees its name. Who may is the same as adding. Anyone else and
         an unknown id answer the same 403. Audited.
 
-        An activity with access requests can't be deleted. An access request is deleted only
+        An activity with access requests is ended, not deleted (ADR 0047): it is kept with an
+        end date, isn't listed, can't be changed or take new requests, and its name is free.
+        Its pending and approved requests are `cancelled` (revoked), and each visitor is emailed.
+        An access request is deleted only
         while it is `pending`; an approved one is revoked instead (UC-FSA-16, ADR 0038). The
         visitor stays a contact of the organization.
       responses:
         '204':
-          description: Deleted.
+          description: Deleted, or for an activity with access requests ended.
         '401':
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
           description: |
-            `activityHasAccessRequests`: the activity has access requests.
             `accessRequestNotPending`: the access request has been decided.
           content:
             application/json:
