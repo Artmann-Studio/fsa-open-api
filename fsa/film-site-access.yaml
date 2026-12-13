@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.44.0
+  version: 0.45.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -26,7 +26,8 @@ info:
     from 0.40.0 locations for everyone in the organization and activities at locations (0041),
     from 0.41.0 private activities, owned by an individual (0042), and from 0.42.0 the visitors an
     activity names, who request access on arrival (0043), from 0.43.0 ahead of time too (0044),
-    and from 0.44.0 a visitor without a user account is invited by email (0045).
+    and from 0.44.0 a visitor without a user account is invited by email (0045), and from 0.45.0
+    presence from approved access and the phone's position (0046).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -90,6 +91,9 @@ tags:
       Import individuals into an organization from a CSV file (UC-FSA-37a, fsa-backend ADR
       0025). TMF632 has no import; the resource follows TM Forum's ImportJob pattern (TMF620,
       TMF633, TMF634), with the content in the request and a synchronous answer.
+  - name: Presence
+    description: Who has access to a location and whether they are there (UC-FSA-19, ADR 0046).
+
 security:
   - bearerAuth: []
 
@@ -2235,6 +2239,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /presence:
+    get:
+      tags: [Presence]
+      operationId: listPresence
+      summary: List location access and presence (UC-FSA-19)
+      description: |
+        The approved access requests the caller sees on `/work` (the host, the approvers, and
+        the visitor their own), with the visitor's presence. Listed when the access is valid
+        today, while the visitor is on site, and when they left today (ADR 0046).
+      responses:
+        '200':
+          description: The access and presence the caller sees, possibly none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Presence'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+    post:
+      tags: [Presence]
+      operationId: registerPresence
+      summary: Register where the caller's phone is (ADR 0046)
+      description: |
+        For each of the caller's approved access requests whose period has started, a position
+        inside the area of one of its places or locations registers arrival, and one outside all
+        of them after arrival registers departure. The position is never stored or logged. A
+        position more than 2 minutes old or less accurate than 100 m decides nothing. Answers
+        with the caller's own presence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPresenceRequest'
+      responses:
+        '200':
+          description: The caller's own presence, possibly none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Presence'
+        '400':
+          description: '`invalidPresence`: no device position, or one out of range.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+
   /individualImport:
     post:
       tags: [Import]
@@ -3520,6 +3578,79 @@ components:
         `pending` when added; the host approves or declines it (UC-FSA-5b) and revokes an
         approved one (UC-FSA-16, ADR 0039).
       enum: [pending, acknowledged, rejected, cancelled]
+
+    Presence:
+      type: object
+      description: |
+        Information object Presence (24): whether the visitor of an approved access request is at
+        its places and locations. `id` is the access request's. Only times are kept, never a
+        position (ADR 0046).
+      required: [id, state, accessRequest, visitor, place, '@type']
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          description: |
+            Business terms *not arrived* (1262), *present* (1261), *left* (1263) and
+            *overstayed* (1264), still on site after the period.
+          enum: [notArrived, present, left, overstayed]
+        validFor:
+          $ref: '#/components/schemas/TimePeriod'
+        accessRequest:
+          $ref: '#/components/schemas/WorkRef'
+        visitor:
+          type: object
+          required: [id, '@referredType']
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            '@referredType':
+              type: string
+              enum: [Individual]
+        place:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedPlaceRef'
+        arrivedAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: When the phone last reported a position inside the area.
+        leftAt:
+          type: string
+          format: date-time
+        '@type':
+          type: string
+          enum: [Presence]
+
+    RegisterPresenceRequest:
+      type: object
+      required: [devicePosition]
+      properties:
+        devicePosition:
+          type: object
+          description: The device's position from location services, WGS 84 degrees.
+          required: [latitude, longitude, horizontalAccuracyInMeters, measuredAtUtc]
+          properties:
+            latitude:
+              type: number
+              minimum: -90
+              maximum: 90
+            longitude:
+              type: number
+              minimum: -180
+              maximum: 180
+            horizontalAccuracyInMeters:
+              type: number
+              minimum: 0
+            measuredAtUtc:
+              type: string
+              format: date-time
 
     WorkRef:
       type: object
