@@ -1056,8 +1056,8 @@ paths:
         case and accents (the business key, ADR 0037). Each place must be an active place of
         the owner's customer. Audited.
 
-        **Visitors** (0.42.0, ADR 0043): an activity names its visitors as `relatedParty` with
-        role `visitor`, `Individual` entries with a user account, found among the owner's
+        **Visitors** (0.42.0, ADR 0043): an activity names one or more visitors (otherwise 400)
+        as `relatedParty` with role `visitor`, `Individual` entries with a user account, found among the owner's
         contacts; otherwise 422 `unknownVisitor`. Each becomes a contact of the owner. A visitor
         sees the activity, without the other visitors and the approvers.
 
@@ -3628,7 +3628,9 @@ components:
         with role `approver`. An approver is always an individual: either one or more
         `Individual` entries, or one `Organization`, whose individuals approve, optionally with
         a `partyRoleSpecification`, so that only those with an active party role of it there
-        approve. Not a mix (400). None named: the host approves (ADR 0039).
+        approve. Not a mix (400). None named: from 0.42.0 the caller is stored as the approver,
+        so an activity has one or more (ADR 0043); one added before, with none, is decided by
+        the host (ADR 0039).
 
         The organizations that may be named are the owner, an organization that belongs to it
         and one that manages one of the activity's places. A named individual has a user account
@@ -3640,7 +3642,8 @@ components:
         **A private activity** (0.41.0, ADR 0042): the owner is the caller's own `Individual`,
         which anyone signed in may add, for themself only; another individual is 403. It takes
         place only at the person's private locations (`GeographicAddress`); a place is 422
-        `unknownPlace`. It names no approvers (422 `unknownApprover`): the person decides alone,
+        `unknownPlace`. Its only approver is its owner, stored when none is named; anyone else is
+        422 `unknownApprover`: the person decides alone,
         and only they see, change and delete it. They can't invite themself (422
         `unknownVisitor`).
       required: [workType, relatedParty]
@@ -3694,8 +3697,8 @@ components:
           type: array
           description: |
             For an activity, entries with role `approver` and `visitor`: they replace its
-            approvers and its visitors, as in `WorkCreate` (0.42.0, ADR 0043). Empty makes the
-            host the approver again and removes the visitors (ADR 0040). The owner can't be
+            approvers and its visitors, as in `WorkCreate` (0.42.0, ADR 0043), and must hold at
+            least one visitor (400). No approver named: the caller becomes it. The owner can't be
             changed.
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
