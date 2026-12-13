@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.45.0
+  version: 0.46.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -27,7 +27,8 @@ info:
     from 0.41.0 private activities, owned by an individual (0042), and from 0.42.0 the visitors an
     activity names, who request access on arrival (0043), from 0.43.0 ahead of time too (0044),
     and from 0.44.0 a visitor without a user account is invited by email (0045), and from 0.45.0
-    presence from approved access and the phone's position (0046).
+    presence from approved access and the phone's position (0046), and from 0.46.0 approved access
+    counts as being on site, the phone registering leaving and coming back (0046, amended).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -2264,9 +2265,10 @@ paths:
       operationId: registerPresence
       summary: Register where the caller's phone is (ADR 0046)
       description: |
-        For each of the caller's approved access requests whose period has started, a position
-        inside the area of one of its places or locations registers arrival, and one outside all
-        of them after arrival registers departure. The position is never stored or logged. A
+        Approved access counts as being on site from the start of its period (0.46.0). For each
+        of the caller's approved access requests whose period has started, a position outside the
+        area of all its places and locations registers departure, and one inside after leaving
+        registers arrival again. The position is never stored or logged. A
         position more than 2 minutes old or less accurate than 100 m decides nothing. Answers
         with the caller's own presence.
       requestBody:
@@ -3592,8 +3594,10 @@ components:
         state:
           type: string
           description: |
-            Business terms *not arrived* (1262), *present* (1261), *left* (1263) and
-            *overstayed* (1264), still on site after the period.
+            Business terms *not arrived* (1262), before the period; *present* (1261), approved
+            access during the period unless the phone found the visitor outside; *left* (1263),
+            found outside or, without the phone, after the period; and *overstayed* (1264), the
+            phone still finds the visitor on site after the period.
           enum: [notArrived, present, left, overstayed]
         validFor:
           $ref: '#/components/schemas/TimePeriod'
@@ -3620,7 +3624,7 @@ components:
         lastSeenAt:
           type: string
           format: date-time
-          description: When the phone last reported a position inside the area.
+          description: When the phone last reported a position inside the area. Left out when the phone hasn't seen the visitor.
         leftAt:
           type: string
           format: date-time
