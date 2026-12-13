@@ -21,6 +21,9 @@ Access points aren't used yet; the request gives access to places.
 From 0.40.0 (ADR 0041) `place[]` may also hold locations, addresses the owner organization has
 (`@referredType: GeographicAddress`), and everyone who belongs to the organization may add one.
 
+From 0.42.0 (ADR 0043) the activity names its visitors in `relatedParty` with role `visitor`, and
+an access request is made by a named visitor on arrival, during the activity's period.
+
 ## Sources
 
 - Information object ActivityAssignment (ID 23): *who should be at a location and an access point at a certain time period, with optional resources.* Status Verified. Its `Standard` column is `Falskt` and has no TM Forum reference (see question 1).
