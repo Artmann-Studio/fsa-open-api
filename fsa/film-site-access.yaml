@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.43.0
+  version: 0.44.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -25,7 +25,8 @@ info:
     declining and revoking them (0039), from 0.39.0 the approvers an activity names (0040), and
     from 0.40.0 locations for everyone in the organization and activities at locations (0041),
     from 0.41.0 private activities, owned by an individual (0042), and from 0.42.0 the visitors an
-    activity names, who request access on arrival (0043), and from 0.43.0 ahead of time too (0044).
+    activity names, who request access on arrival (0043), from 0.43.0 ahead of time too (0044),
+    and from 0.44.0 a visitor without a user account is invited by email (0045).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1057,8 +1058,12 @@ paths:
         the owner's customer. Audited.
 
         **Visitors** (0.42.0, ADR 0043): an activity names one or more visitors (otherwise 400)
-        as `relatedParty` with role `visitor`, `Individual` entries with a user account, found among the owner's
-        contacts; otherwise 422 `unknownVisitor`. Each becomes a contact of the owner. A visitor
+        as `relatedParty` with role `visitor`, `Individual` entries found among the owner's
+        contacts, each with a user account or, from 0.44.0, an email address (ADR 0045);
+        otherwise 422 `unknownVisitor`. Each becomes a contact of the owner. A visitor without a
+        user account is invited by email when the activity first names them: who invites, the
+        activity's name and period, no link or address. Signing up with that email address
+        makes them the named visitor. A visitor
         sees the activity, without the other visitors and the approvers.
 
         **An access request** (`workType` `accessRequest`, ADR 0038, 0043) is made by a visitor
