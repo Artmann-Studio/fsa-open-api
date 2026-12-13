@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.42.0
+  version: 0.43.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -25,7 +25,7 @@ info:
     declining and revoking them (0039), from 0.39.0 the approvers an activity names (0040), and
     from 0.40.0 locations for everyone in the organization and activities at locations (0041),
     from 0.41.0 private activities, owned by an individual (0042), and from 0.42.0 the visitors an
-    activity names, who request access on arrival (0043).
+    activity names, who request access on arrival (0043), and from 0.43.0 ahead of time too (0044).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1062,13 +1062,13 @@ paths:
         sees the activity, without the other visitors and the approvers.
 
         **An access request** (`workType` `accessRequest`, ADR 0038, 0043) is made by a visitor
-        the activity names, for themself, when they have arrived and want to enter: part of one
-        activity, `workRelationship` with `relationshipType` `isPartOf` and the activity,
-        during its period. `relatedParty` is left out or holds the caller's own `Individual`
+        the activity names, for themself, ahead of time or when they have arrived (0.43.0, ADR
+        0044): part of one activity, `workRelationship` with `relationshipType` `isPartOf` and
+        the activity, until its period ends. `relatedParty` is left out or holds the caller's own `Individual`
         with role `visitor`. The host no longer adds access requests. Anyone else, another
         individual, outside the period and an unknown activity answer the same 403. `name` is
         left out; the access request gets the activity's name. `deliveryTimeSlot` is set by the
-        server, from now to the end of the activity's period (or of today when it has none); a
+        server, from the start of the activity's period, or now when it has started, to its end (or of today when it has none); a
         given one is 400. `place` names some of the activity's places and locations; left out,
         all of them. The state is `pending`; it can't be given. Audited.
       requestBody:
