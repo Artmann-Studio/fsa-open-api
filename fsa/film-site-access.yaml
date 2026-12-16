@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.48.0
+  version: 0.49.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -496,17 +496,19 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant the hr administrator or facility administrator to a user account (fsa-backend ADR 0025, 0027)
+      summary: Grant a system role to a user account (fsa-backend ADR 0050)
       description: |
-        Only `hrAdministrator` and `facilityAdministrator` can be granted this way. The
-        organization's Administrator grants them.
+        Who grants which (since 0.49.0):
 
-        `hrAdministrator`: to a user account of a member of the organization; until members' user accounts can be linked to the organization,
-        in practice the Administrator's own.
+        - `systemAdministrator`, `customerAdministrator` and `customerSupport`, Film Site Access's
+          own roles: a system administrator, to an active user account in Film Site Access.
+        - `hrAdministrator` and `facilityAdministrator`: a customer administrator, to an active
+          user account of someone who belongs to an organization, whichever customer their user
+          account was created for. Until 0.49.0 the organization's administrator granted them.
 
-        `facilityAdministrator` (until 0.25.0 `workplaceAdministrator`): to the user account of
-        anyone who belongs to the same organization as the Administrator, whichever customer
-        their user accounts were created for (ADR 0027). The facility administrator is responsible for places.
+        `organizationAdministrator` can't be granted: it follows the organization's contact
+        person. Nobody grants or removes their own system role, so the last system administrator
+        can't be removed.
 
         Anyone else, and an unknown user account, answers 403. Granting a role the user account
         already has answers 204 too. Audited.
@@ -538,11 +540,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [hrAdministrator, facilityAdministrator]
+          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator]
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove the hr administrator or facility administrator from a user account (fsa-backend ADR 0025, 0027)
+      summary: Remove a system role from a user account (fsa-backend ADR 0050)
       description: |
         Removes the association; the user account stays. The same rules as granting. Removing
         a role the user account doesn't have answers 204 too. Audited.
@@ -1602,7 +1604,9 @@ paths:
       operationId: listCustomers
       summary: List customers, newest first (UC-FSA-33a)
       description: |
-        Only a user account with the CustomerAdministrator system role. Everyone else gets 403.
+        Only a customer administrator or customer support of Film Site Access (fsa-backend ADR
+        0050). Everyone else gets 403. Setting a customer up, approving and declining it: only a
+        customer administrator. Adding and ending a service afterwards: only customer support.
         Without `status`, declined customers are left out: they are kept but not listed.
       parameters:
         - name: status
@@ -1702,6 +1706,7 @@ paths:
       tags: [Customer]
       operationId: createService
       summary: Give an active customer a new service
+      description: Only customer support of Film Site Access (fsa-backend ADR 0050).
       requestBody:
         required: true
         content:
@@ -1727,6 +1732,7 @@ paths:
       tags: [Customer]
       operationId: updateService
       summary: End a service now
+      description: Only customer support of Film Site Access (fsa-backend ADR 0050).
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -1941,9 +1947,10 @@ paths:
       operationId: createPermissionSet
       summary: Assign a permission to a user account
       description: |
-        `managePrivacyPolicy` and `manageTermsOfUse`: only a customer administrator of Film Site
-        Access itself, to a user account of Film Site Access. `actOnBehalfOf`: the Administrator
-        of the customer the user account belongs to; its permission needs a `managedAssetGroup` naming the party.
+        `managePrivacyPolicy` and `manageTermsOfUse`: only a system administrator of Film Site
+        Access itself (since 0.49.0; before, a customer administrator), to a user account of Film
+        Site Access. `actOnBehalfOf`: the organization administrator of the customer the user
+        account belongs to, or in Film Site Access a system administrator; its permission needs a `managedAssetGroup` naming the party.
       requestBody:
         required: true
         content:
@@ -2904,11 +2911,12 @@ components:
         systemRole:
           type: array
           description: |
-            For example `administrator`. Granted by the backend, except `hrAdministrator` and
-            `facilityAdministrator`, which the organization's Administrator grants (fsa-backend
-            ADR 0025, 0027).
+            The user account's system roles (fsa-backend ADR 0050). `organizationAdministrator`
+            (until 0.49.0 `administrator`) follows the organization's contact person; the others
+            are granted with `POST /userAccount/{id}/systemRole`. A user account without a system
+            role is a regular user.
           items:
-            type: string
+            $ref: '#/components/schemas/SystemRoleName'
         digitalIdentity:
           type: array
           description: Ids of the digital identities that may sign in (ADR 0005).
@@ -2928,13 +2936,20 @@ components:
           type: string
           enum: [UserAccount]
 
+    SystemRoleName:
+      type: string
+      enum: [systemAdministrator, customerAdministrator, customerSupport, organizationAdministrator, hrAdministrator, facilityAdministrator]
+      description: |
+        The six system roles (fsa-backend ADR 0050). The app writes them with a capital first
+        letter, for example *Organization administrator* and *HR administrator*.
+
     SystemRoleCreate:
       type: object
       required: [name]
       properties:
         name:
           type: string
-          enum: [hrAdministrator, facilityAdministrator]
+          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator]
 
     CustomerStatusValue:
       type: string
