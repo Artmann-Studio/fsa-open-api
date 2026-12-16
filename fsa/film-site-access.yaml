@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.49.0
+  version: 0.50.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -510,8 +510,15 @@ paths:
         person. Nobody grants or removes their own system role, so the last system administrator
         can't be removed.
 
-        Anyone else, and an unknown user account, answers 403. Granting a role the user account
-        already has answers 204 too. Audited.
+        Since 0.50.0 a grant is for one organization: `organizationId` is required for
+        `hrAdministrator` and `facilityAdministrator`, who must belong to it, and left out for
+        Film Site Access's own roles. `validFor` is optional: from now, and open-ended, by
+        default. The role is held while the grant is valid, and for an organization only while
+        the person belongs to it; it ends when they leave or the user account ends.
+
+        Anyone else, an unknown user account and an unknown organization answer 403. Granting a
+        role the user account already has for the organization answers 204 too, and keeps the
+        grant as it is. Audited, with the organization.
       requestBody:
         required: true
         content:
@@ -522,7 +529,10 @@ paths:
         '204':
           description: The user account has the system role.
         '400':
-          description: '`invalidSystemRole`: not a system role that can be granted.'
+          description: |
+            `invalidSystemRole`: not a system role that can be granted. `organizationIdRequired`
+            or `organizationIdNotAllowed`: the role and `organizationId` don't go together.
+            `invalidOrganizationId`. `invalidValidFor`: it starts in the past, or ends before it starts.
           content:
             application/json:
               schema:
@@ -541,18 +551,28 @@ paths:
         schema:
           type: string
           enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator]
+      - name: organizationId
+        in: query
+        required: false
+        description: |
+          The organization the grant is for (since 0.50.0). Required for `hrAdministrator` and
+          `facilityAdministrator`; left out for Film Site Access's own roles.
+        schema:
+          type: string
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
       summary: Remove a system role from a user account (fsa-backend ADR 0050)
       description: |
-        Removes the association; the user account stays. The same rules as granting. Removing
-        a role the user account doesn't have answers 204 too. Audited.
+        Ends the grant now; the user account stays, and so does the grant, with its
+        `endDateTime`, so it is clear afterwards who could do what and when (since 0.50.0). The
+        same rules as granting. Removing a role the user account doesn't have answers 204 too.
+        Audited.
       responses:
         '204':
-          description: The user account doesn't have the system role.
+          description: The user account doesn't have the system role for the organization.
         '400':
-          description: '`invalidSystemRole`.'
+          description: '`invalidSystemRole`, `organizationIdRequired`, `organizationIdNotAllowed` or `invalidOrganizationId`.'
           content:
             application/json:
               schema:
@@ -2911,12 +2931,13 @@ components:
         systemRole:
           type: array
           description: |
-            The user account's system roles (fsa-backend ADR 0050). `organizationAdministrator`
+            The user account's system role grants that haven't ended: in force now, or starting
+            later (fsa-backend ADR 0050). Until 0.50.0 a list of names. `organizationAdministrator`
             (until 0.49.0 `administrator`) follows the organization's contact person; the others
             are granted with `POST /userAccount/{id}/systemRole`. A user account without a system
             role is a regular user.
           items:
-            $ref: '#/components/schemas/SystemRoleName'
+            $ref: '#/components/schemas/SystemRoleGrant'
         digitalIdentity:
           type: array
           description: Ids of the digital identities that may sign in (ADR 0005).
@@ -2943,6 +2964,21 @@ components:
         The six system roles (fsa-backend ADR 0050). The app writes them with a capital first
         letter, for example *Organization administrator* and *HR administrator*.
 
+    SystemRoleGrant:
+      type: object
+      required: [name, validFor]
+      description: A system role granted to a user account (since 0.50.0), as TMF672 grants a permission.
+      properties:
+        name:
+          $ref: '#/components/schemas/SystemRoleName'
+        organizationId:
+          type: string
+          description: The organization the grant is for. Left out for Film Site Access's own roles.
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/ValidFor'
+          description: '`endDateTime` is left out while the grant is open-ended, the default.'
+
     SystemRoleCreate:
       type: object
       required: [name]
@@ -2950,6 +2986,17 @@ components:
         name:
           type: string
           enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator]
+        organizationId:
+          type: string
+          description: |
+            The organization the grant is for (since 0.50.0). Required for `hrAdministrator` and
+            `facilityAdministrator`; left out for Film Site Access's own roles.
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/ValidFor'
+          description: |
+            Optional (since 0.50.0). `startDateTime` defaults to now and can't be in the past;
+            `endDateTime` is left out for an open-ended grant, the default.
 
     CustomerStatusValue:
       type: string
