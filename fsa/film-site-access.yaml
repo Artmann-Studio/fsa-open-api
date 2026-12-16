@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.51.0
+  version: 0.52.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -491,8 +491,9 @@ paths:
         The user account is kept, not deleted: it can't sign in or get a new password again,
         and every session of it ends. Its email address can sign up again, as a new user
         account. Another person's user account and an unknown id both answer 403. The user
-        account that administers an organization can't be ended until the administration is
-        handed over (ADR 0012 in fsa-backend).
+        account of an Organization administrator, the contact person of a legal organization,
+        can't be ended until the contact person is moved with `PATCH /organization/{id}`
+        (ADR 0012 and 0050 in fsa-backend).
       requestBody:
         required: true
         content:
@@ -521,7 +522,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: '`lastOrganizationAdministrator`.'
+          description: '`lastOrganizationAdministrator`: the caller is the contact person and Organization administrator of an organization; move the contact person first.'
           content:
             application/json:
               schema:
@@ -1569,11 +1570,22 @@ paths:
     patch:
       tags: [Party]
       operationId: patchOrganization
-      summary: Change the name of an organization that belongs to another (ADR 0034)
+      summary: Rename an organization that belongs to another, or move a legal organization's contact person
       description: |
-        Only `name`, and only for an organization that belongs to another (0.33.0). Only an hr
+        Either `name` or `relatedParty`, not both.
+
+        `name`, only for an organization that belongs to another (0.33.0, ADR 0034). Only an hr
         administrator of the parent organization. The name is unique within the parent, case
-        ignored. Every attempt is audited.
+        ignored.
+
+        `relatedParty` (0.52.0, ADR 0050 in fsa-backend), only for a legal organization: exactly
+        one `{role: "contact", id}` moves the contact person to that individual, and with it the
+        Organization administrator. The old person's grant ends, the new person's begins and
+        names the caller. The new contact person must belong to the organization now and have an
+        active user account. Only the organization's Organization administrator or a Customer
+        administrator.
+
+        Every attempt is audited, the move as `moveContactPerson`.
       requestBody:
         required: true
         content:
@@ -1588,7 +1600,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Organization'
         '400':
-          description: '`invalidOrganization`: no name, or something else than the name.'
+          description: '`invalidOrganization`: neither or both of `name` and `relatedParty`, something else, or not exactly one related party with role `contact`.'
           content:
             application/json:
               schema:
@@ -1597,14 +1609,22 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           description: |
-            `organizationAccessDenied`: not an hr administrator of the parent, an organization that
-            belongs to none, or an unknown id.
+            `organizationAccessDenied`: for `name`, not an hr administrator of the parent, an
+            organization that belongs to none, or an unknown id; for `relatedParty`, not the
+            Organization administrator or a Customer administrator, an organization that belongs
+            to another, or an unknown id.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
           description: '`organizationNameInUse`: the parent already has an organization with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`contactPersonNotEligible`: the new contact person doesn''t belong to the organization or has no active user account.'
           content:
             application/json:
               schema:
@@ -2275,7 +2295,8 @@ paths:
         `ended` and its end set to now (or to its start, if it hasn't started). When it was the
         individual's last active role in the organization, the membership ends too, and the
         individual no longer administers the organization. An ended role answers 403 like an
-        unknown one. Those who
+        unknown one. The contact person's last role in a legal organization can't end until the
+        contact person is moved (0.52.0, 409 `contactPersonMustBeMoved`). Those who
         administer the organization may, in version 0.3 every member; anyone else, and an unknown
         role, answers 403. Audited.
       parameters:
@@ -2300,7 +2321,10 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`partyRoleExists`: the individual already has that role in the organization.'
+          description: |
+            `partyRoleExists`: the individual already has that role in the organization.
+            `contactPersonMustBeMoved` (0.52.0): ending the contact person's last role in the
+            organization; move the contact person with `PATCH /organization/{id}` first.
           content:
             application/json:
               schema:
@@ -4776,14 +4800,36 @@ components:
 
     OrganizationUpdate:
       type: object
-      description: A new name for an organization that belongs to another (0.33.0, ADR 0034). Nothing else.
-      required: [name]
+      description: |
+        Either a new name for an organization that belongs to another (0.33.0, ADR 0034), or from
+        0.52.0 a new contact person for a legal organization (ADR 0050). Nothing else.
+      minProperties: 1
+      maxProperties: 1
       additionalProperties: false
       properties:
         name:
           type: string
           minLength: 1
           maxLength: 200
+        relatedParty:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ContactPersonRef'
+
+    ContactPersonRef:
+      type: object
+      description: The individual who becomes the organization's contact person (0.52.0).
+      required: [role, id]
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum: [contact]
+        id:
+          type: string
+          description: The individual's id.
 
     OrganizationRef:
       type: object
