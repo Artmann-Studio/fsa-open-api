@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.50.0
+  version: 0.51.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -413,6 +413,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /userAccount:
+    get:
+      tags: [Authentication]
+      operationId: listUserAccounts
+      summary: List the user accounts of an organization's people (fsa-backend ADR 0050)
+      description: |
+        Since 0.51.0. The people who belong to the organization now and have an active user
+        account, ordered by username, for a customer administrator who appoints the
+        organization's HR administrator and Facility administrator. Each has its username, the
+        individual's id and name only (`contactMedium` is empty), and only the system role grants
+        for this organization. Anyone else, and an unknown organization, answer 403. Audited.
+      parameters:
+        - name: organizationId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The user accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserAccount'
+        '400':
+          description: '`organizationIdRequired`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /userAccount/{id}:
     parameters:
