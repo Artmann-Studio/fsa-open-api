@@ -422,7 +422,9 @@ paths:
       description: |
         Since 0.51.0. The people who belong to the organization now and have an active user
         account, ordered by username, for a customer administrator who appoints the
-        organization's HR administrator and Facility administrator. Each has its username, the
+        organization's HR administrator and Facility administrator, and from 0.52.0 for the
+        organization's own Organization administrator, who chooses a new contact person among
+        them. Each has its username, the
         individual's id and name only (`contactMedium` is empty), and only the system role grants
         for this organization. Anyone else, and an unknown organization, answer 403. Audited.
       parameters:
