@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.47.0
+  version: 0.48.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -2314,9 +2314,12 @@ paths:
         in the organization's contact list (as UC-FSA-13a) and gives them the role (as
         UC-FSA-10a). A row that matches updates the name and mobile number (as UC-FSA-13b),
         puts the individual in the contact list if missing, and adds the role if the
-        individual doesn't have it; an empty `mobile` keeps the mobile number. When the name
-        or mobile number differs but the organization may not change the individual (it has
-        a user account, or someone else added it), they are left as they are (`roleOnly`).
+        individual doesn't have it; an empty `mobile` keeps the mobile number. The date of
+        birth and country of residence are set the same way, and an empty one keeps its value
+        (product owner, 2026-12-16). When the name, mobile number, date of birth or country of
+        residence differs but the organization may not change the individual (it has a user
+        account, or someone else added it), they are left as they are (`roleOnly`). The date
+        of birth and country of residence are never shown in a contact list (ADR 0021).
         No user account is created, and an import never ends a role.
 
         With `dryRun: true` nothing is stored, and the answer says for every row what would
@@ -2329,9 +2332,12 @@ paths:
         action, with ids and no names or email addresses. The file isn't stored.
 
         The CSV file: UTF-8, a header row, comma or semicolon as separator, at most 1,000 rows.
-        Columns `fullName` and `email` are required, `mobile` and `role` optional. `role` is the
-        name of a party role specification available to the organization; empty means
-        `employee`. Other columns are refused.
+        Columns `fullName` and `email` are required; `mobile`, `role`, `dateOfBirth` and
+        `countryOfResidence` optional. `role` is the name of a party role specification
+        available to the organization; empty means `employee`. `dateOfBirth` is an ISO 8601
+        date (`2012-10-09`), not in the future or before 1900; `countryOfResidence` an
+        ISO 3166-1 alpha-2 code in upper case (`SE`), as at sign-up. A new individual gets
+        both or neither. Other columns are refused.
       requestBody:
         required: true
         content:
@@ -4934,10 +4940,10 @@ components:
       enum: [create, update, roleOnly, unchanged, rejected]
       description: |
         What happens, or happened, to the row. `create`: a new individual in the
-        organization. `update`: the name or mobile number changed, or the individual put in
-        the contact list or given the role. `roleOnly`: the name or mobile number differs but
-        the organization may not change this individual, so they are left; the contact list
-        and the role as for `update`. `unchanged`: nothing to do. `rejected`: see `error`.
+        organization. `update`: the name, mobile number, date of birth or country of residence
+        changed, or the individual put in the contact list or given the role. `roleOnly`: one
+        of them differs but the organization may not change this individual, so they are
+        left; the contact list and the role as for `update`. `unchanged`: nothing to do. `rejected`: see `error`.
 
     IndividualImportRow:
       type: object
