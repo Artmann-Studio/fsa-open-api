@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.57.0
+  version: 0.58.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -35,7 +35,9 @@ info:
     From 0.57.0 system roles are granted per organization, with login in two steps and the
     authenticator app (0052), and the activity administrator is appointed per organization by its
     organization administrator. 0.49.0 to 0.56.0 were also used, on a branch merged into 0.57.0,
-    for the steps of 0052.
+    for the steps of 0052. From 0.58.0 the organization administrator also appoints the hr and
+    facility administrators; the customer administrator moves the contact person instead (0052,
+    amended).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -544,10 +546,10 @@ paths:
       summary: List the user accounts of an organization's people (fsa-backend ADR 0052)
       description: |
         Since 0.51.0. The people who belong to the organization now and have an active user
-        account, ordered by username, for a customer administrator who appoints the
-        organization's HR administrator and Facility administrator, and from 0.52.0 for the
-        organization's own Organization administrator, who chooses a new contact person among
-        them. Each has its username, the
+        account, ordered by username, for the organization's own Organization administrator
+        (from 0.52.0), who chooses a new contact person among them and from 0.58.0 appoints its
+        HR, Facility and Activity administrators, and for a customer administrator, who moves the
+        contact person when the Organization administrator is gone. Each has its username, the
         individual's id and name only (`contactMedium` is empty), and only the system role grants
         for this organization. Anyone else, and an unknown organization, answer 403. Audited.
 
@@ -682,9 +684,12 @@ paths:
 
         - `systemAdministrator`, `customerAdministrator` and `customerSupport`, Film Site Access's
           own roles: a system administrator, to an active user account in Film Site Access.
-        - `hrAdministrator` and `facilityAdministrator`: a customer administrator, to an active
-          user account of someone who belongs to an organization, whichever customer their user
-          account was created for. Until 0.49.0 the organization's administrator granted them.
+        - `hrAdministrator` and `facilityAdministrator`: from 0.58.0 the organization's
+          `organizationAdministrator`, for that organization, to an active user account of someone
+          who belongs to it, whichever customer their user account was created for. From 0.49.0 to
+          0.57.0 a customer administrator granted them; before, the organization's administrator.
+          A customer administrator moves the contact person when the organization administrator
+          is gone, and the new one appoints.
         - `activityAdministrator` (fsa-backend ADR 0050; per organization from 0.57.0, ADR 0052):
           the organization's `organizationAdministrator`, for that organization, to someone who
           belongs to it. The activity administrator sees, changes and ends every activity of the
