@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.59.0
+  version: 0.60.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -39,7 +39,8 @@ info:
     facility administrators; the customer administrator moves the contact person instead (0052,
     amended). From 0.59.0 at least three individuals are system administrator: a revocation that
     would leave none answers 409, and in staging and production one that would leave fewer than
-    three (0052, amended).
+    three (0052, amended). From 0.60.0 a person may grant themselves a lower role they may
+    grant to others, never the system administrator (0052, amended).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -706,8 +707,11 @@ paths:
           organization administrator counts as one without a grant.
 
         `organizationAdministrator` can't be granted: it follows the organization's contact
-        person. Nobody grants or removes their own system role, so the last system administrator
-        can't be removed.
+        person. Nobody grants or removes their own `systemAdministrator`, so the last system
+        administrator can't be removed. From 0.60.0 a person may grant themselves, and remove, a
+        lower role they may grant to others: the organization administrator their organization's
+        `hrAdministrator`, `facilityAdministrator` and `activityAdministrator`, the system
+        administrator `customerAdministrator` and `customerSupport` (fsa-backend ADR 0052).
 
         Since 0.50.0 a grant is for one organization: `organizationId` is required for
         `hrAdministrator`, `facilityAdministrator` and, from 0.57.0, `activityAdministrator`, who must belong to it, and left out for
