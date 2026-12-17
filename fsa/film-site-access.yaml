@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.60.0
+  version: 0.61.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -40,7 +40,9 @@ info:
     amended). From 0.59.0 at least three individuals are system administrator: a revocation that
     would leave none answers 409, and in staging and production one that would leave fewer than
     three (0052, amended). From 0.60.0 a person may grant themselves a lower role they may
-    grant to others, never the system administrator (0052, amended).
+    grant to others, never the system administrator (0052, amended). From 0.61.0 a sole owner's
+    organization number is masked, and `soleOwner` says why; sign-up asks, and the contact person or
+    a Customer administrator changes it (0053).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1773,6 +1775,7 @@ paths:
       summary: One organization (ADR 0015)
       description: |
         An organization outside the caller's contact lists, or an unknown id, answers 403 (ADR 0017).
+        From 0.61.0 the caller may also read an organization they administer that isn't in them (ADR 0053).
         From 0.33.0 it has `organizationChildRelationship`: the organizations that belong to it and
         that the caller may read, by name (ADR 0034).
       responses:
@@ -1790,9 +1793,9 @@ paths:
     patch:
       tags: [Party]
       operationId: patchOrganization
-      summary: Rename an organization that belongs to another, or move a legal organization's contact person
+      summary: Rename an organization that belongs to another, or change a legal organization's contact person or sole owner
       description: |
-        Either `name` or `relatedParty`, not both.
+        One of `name`, `relatedParty` and `soleOwner`, alone.
 
         `name`, only for an organization that belongs to another (0.33.0, ADR 0034). Only an hr
         administrator of the parent organization. The name is unique within the parent, case
@@ -1805,7 +1808,11 @@ paths:
         active user account. Only the organization's Organization administrator or a Customer
         administrator.
 
-        Every attempt is audited, the move as `moveContactPerson`.
+        `soleOwner` (0.61.0, ADR 0053 in fsa-backend), only for a legal organization: whether it is a
+        person who runs a business alone. Only the organization's contact person or a Customer
+        administrator.
+
+        Every attempt is audited, the move as `moveContactPerson` and `soleOwner` as `setSoleOwner`.
       requestBody:
         required: true
         content:
@@ -1820,7 +1827,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Organization'
         '400':
-          description: '`invalidOrganization`: neither or both of `name` and `relatedParty`, something else, or not exactly one related party with role `contact`.'
+          description: '`invalidOrganization`: not exactly one of `name`, `relatedParty` and `soleOwner`, something else, or not exactly one related party with role `contact`.'
           content:
             application/json:
               schema:
@@ -1832,7 +1839,8 @@ paths:
             `organizationAccessDenied`: for `name`, not an hr administrator of the parent, an
             organization that belongs to none, or an unknown id; for `relatedParty`, not the
             Organization administrator or a Customer administrator, an organization that belongs
-            to another, or an unknown id.
+            to another, or an unknown id; for `soleOwner`, not the contact person or a Customer
+            administrator, an organization that belongs to another, or an unknown id.
           content:
             application/json:
               schema:
@@ -3032,6 +3040,12 @@ components:
             Required when `partyType` is `organization`, refused for an individual: the country
             whose law the organization is registered under, as an ISO 3166-1 alpha-2 code. Only
             `SE` until foreign organizations can sign up (ADR 0004, changed 2026-11-30).
+        soleOwner:
+          type: boolean
+          description: |
+            Refused for an individual: whether the organization is a person who runs a business
+            alone (0.61.0, ADR 0053). When it is left out, a Swedish organization whose number is a
+            personal identity number is a sole owner.
         dateOfBirth:
           type: string
           format: date
@@ -3154,6 +3168,12 @@ components:
         isLegalEntity:
           type: boolean
           description: True when the organization has an organization number (0.31.0).
+        soleOwner:
+          type: boolean
+          description: |
+            True for a person who runs a business alone. Their organization number can be their own
+            identity number, so `identificationId` is masked for everyone (0.61.0, ADR 0053). A Swedish
+            personal identity number is masked also when this is false.
         organizationParentRelationship:
           $ref: '#/components/schemas/OrganizationParentRelationship'
         organizationChildRelationship:
@@ -3171,6 +3191,7 @@ components:
             properties:
               identificationId:
                 type: string
+                description: The organization number, or `••••••-••••` when it is masked, see `soleOwner`.
               identificationType:
                 type: string
         contactMedium:
@@ -4338,6 +4359,14 @@ components:
               type: string
             organizationNumber:
               type: string
+              description: |
+                Absent for an individual. `••••••-••••` for a sole owner and for any Swedish personal
+                identity number.
+            soleOwner:
+              type: boolean
+              description: |
+                True for a person who runs a business alone. Absent for an individual
+                (0.61.0, ADR 0053).
             countryOfJurisdiction:
               type: string
               pattern: '^[A-Z]{2}$'
@@ -5122,7 +5151,8 @@ components:
       type: object
       description: |
         Either a new name for an organization that belongs to another (0.33.0, ADR 0034), or from
-        0.52.0 a new contact person for a legal organization (ADR 0052). Nothing else.
+        0.52.0 a new contact person for a legal organization (ADR 0052), or from 0.61.0 whether a
+        legal organization is a sole owner (ADR 0053). Nothing else.
       minProperties: 1
       maxProperties: 1
       additionalProperties: false
@@ -5137,6 +5167,8 @@ components:
           maxItems: 1
           items:
             $ref: '#/components/schemas/ContactPersonRef'
+        soleOwner:
+          type: boolean
 
     ContactPersonRef:
       type: object
