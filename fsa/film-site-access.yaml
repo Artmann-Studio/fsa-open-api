@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.48.0
+  version: 0.49.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -28,7 +28,8 @@ info:
     activity names, who request access on arrival (0043), from 0.43.0 ahead of time too (0044),
     and from 0.44.0 a visitor without a user account is invited by email (0045), and from 0.45.0
     presence from approved access and the phone's position (0046), and from 0.46.0 approved access
-    counts as being on site, the phone registering leaving and coming back (0046, amended).
+    counts as being on site, the phone registering leaving and coming back (0046, amended), and
+    from 0.49.0 the activity administrator, and the host manages their own activities (0050).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -496,10 +497,10 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant the hr administrator or facility administrator to a user account (fsa-backend ADR 0025, 0027)
+      summary: Grant the hr administrator, facility administrator or activity administrator to a user account (fsa-backend ADR 0025, 0027, 0050)
       description: |
-        Only `hrAdministrator` and `facilityAdministrator` can be granted this way. The
-        organization's Administrator grants them.
+        Only `hrAdministrator`, `facilityAdministrator` and `activityAdministrator` can be
+        granted this way. The organization's Administrator grants them.
 
         `hrAdministrator`: to a user account of a member of the organization; until members' user accounts can be linked to the organization,
         in practice the Administrator's own.
@@ -507,6 +508,11 @@ paths:
         `facilityAdministrator` (until 0.25.0 `workplaceAdministrator`): to the user account of
         anyone who belongs to the same organization as the Administrator, whichever customer
         their user accounts were created for (ADR 0027). The facility administrator is responsible for places.
+
+        `activityAdministrator` (from 0.49.0): with the same rule as `facilityAdministrator`
+        (ADR 0050). The activity administrator sees, changes and ends every activity of the
+        organizations they belong to, sees all their access requests and presence, and approves,
+        declines and revokes access requests also when the activity names other approvers.
 
         Anyone else, and an unknown user account, answers 403. Granting a role the user account
         already has answers 204 too. Audited.
@@ -538,11 +544,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [hrAdministrator, facilityAdministrator]
+          enum: [hrAdministrator, facilityAdministrator, activityAdministrator]
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove the hr administrator or facility administrator from a user account (fsa-backend ADR 0025, 0027)
+      summary: Remove the hr administrator, facility administrator or activity administrator from a user account (fsa-backend ADR 0025, 0027, 0050)
       description: |
         Removes the association; the user account stays. The same rules as granting. Removing
         a role the user account doesn't have answers 204 too. Audited.
@@ -1025,11 +1031,15 @@ paths:
     get:
       tags: [Activity]
       operationId: listWork
-      summary: List the activities and access requests the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037, 0038)
+      summary: List the activities and access requests the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037, 0038, 0050)
       description: |
-        The activities and access requests of the organizations the caller belongs to, and the
-        access requests where the caller is the visitor (ADR 0038). Someone who sees none gets
-        an empty list.
+        The activities the caller is host of, with their access requests; as activity
+        administrator, every activity and access request of the organizations the caller
+        belongs to (from 0.49.0, ADR 0050; until then everyone who belonged to the organization
+        saw them all). Also the activities that name the caller as visitor and their own access
+        requests (ADR 0043), and the access requests the caller is named approver of (ADR 0040).
+        The host is the user account that added the activity. Someone who sees none gets an
+        empty list.
       parameters:
         - name: workType
           in: query
@@ -1147,9 +1157,9 @@ paths:
       description: |
         Changes the name, the description, the places and the period. A property left out is
         kept. `place` replaces all places; an empty list removes them. An empty `description`
-        removes the description. The owner can't be changed. Who may is the same as adding:
-        everyone who belongs to the owner organization. Anyone else and an unknown id answer
-        the same 403. The activity keeps its id. Audited.
+        removes the description. The owner can't be changed. Who may: its host and an activity
+        administrator who belongs to the owner organization (from 0.49.0, ADR 0050). Anyone
+        else and an unknown id answer the same 403. The activity keeps its id. Audited.
 
         Its pending and approved access requests follow it (ADR 0047): a start or end that was
         the activity's becomes the new one, any other moves by as much as the start, cut to the
@@ -1159,8 +1169,10 @@ paths:
 
         **An access request** changes only its `state` (ADR 0039), given alone:
         `pending` to `acknowledged` (approved) or `rejected` (declined), and `acknowledged` to
-        `cancelled` (revoked). The host decides: everyone who belongs to the activity's
-        organization, but never the visitor of the request.
+        `cancelled` (revoked). The approvers the activity names decide, or the host when it
+        names none; the host also revokes (ADR 0039, 0040). An activity administrator of the
+        organization does all three, also when the activity names other approvers (ADR 0050).
+        Never the visitor of the request.
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
         an unknown id answer the same 403. Audited.
       requestBody:
@@ -1204,8 +1216,9 @@ paths:
       operationId: deleteWork
       summary: Delete an activity (UC-FSA-9c) or a pending access request (UC-FSA-4b), TMF713
       description: |
-        Removes the activity and frees its name. Who may is the same as adding. Anyone else and
-        an unknown id answer the same 403. Audited.
+        Removes the activity and frees its name. Who may is the same as changing it: its host
+        and an activity administrator (ADR 0050). Anyone else and an unknown id answer the same
+        403. Audited.
 
         An activity with access requests is ended, not deleted (ADR 0047): it is kept with an
         end date, isn't listed, can't be changed or take new requests, and its name is free.
@@ -2254,8 +2267,9 @@ paths:
       operationId: listPresence
       summary: List location access and presence (UC-FSA-19)
       description: |
-        The approved access requests the caller sees on `/work` (the host, the approvers, and
-        the visitor their own), with the visitor's presence. Listed when the access is valid
+        The approved access requests the caller sees on `/work` (the host, an activity
+        administrator of the organization, the approvers, and the visitor their own), with the
+        visitor's presence. Listed when the access is valid
         today, while the visitor is on site, and when they left today (ADR 0046).
       responses:
         '200':
@@ -2904,9 +2918,9 @@ components:
         systemRole:
           type: array
           description: |
-            For example `administrator`. Granted by the backend, except `hrAdministrator` and
-            `facilityAdministrator`, which the organization's Administrator grants (fsa-backend
-            ADR 0025, 0027).
+            For example `administrator`. Granted by the backend, except `hrAdministrator`,
+            `facilityAdministrator` and `activityAdministrator`, which the organization's
+            Administrator grants (fsa-backend ADR 0025, 0027, 0050).
           items:
             type: string
         digitalIdentity:
@@ -2934,7 +2948,7 @@ components:
       properties:
         name:
           type: string
-          enum: [hrAdministrator, facilityAdministrator]
+          enum: [hrAdministrator, facilityAdministrator, activityAdministrator]
 
     CustomerStatusValue:
       type: string
