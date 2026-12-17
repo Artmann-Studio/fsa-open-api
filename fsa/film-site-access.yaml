@@ -1038,7 +1038,7 @@ paths:
         belongs to (from 0.49.0, ADR 0050; until then everyone who belonged to the organization
         saw them all). Also the activities that name the caller as visitor and their own access
         requests (ADR 0043), and the access requests the caller is named approver of (ADR 0040).
-        The host is the user account that added the activity. Someone who sees none gets an
+        The host is the individual who created the activity. Someone who sees none gets an
         empty list.
       parameters:
         - name: workType
