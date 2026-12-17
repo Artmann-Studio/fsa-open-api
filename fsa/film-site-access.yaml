@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.56.0
+  version: 0.57.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -28,7 +28,14 @@ info:
     activity names, who request access on arrival (0043), from 0.43.0 ahead of time too (0044),
     and from 0.44.0 a visitor without a user account is invited by email (0045), and from 0.45.0
     presence from approved access and the phone's position (0046), and from 0.46.0 approved access
-    counts as being on site, the phone registering leaving and coming back (0046, amended).
+    counts as being on site, the phone registering leaving and coming back (0046, amended), and
+    from 0.49.0 the activity administrator, and the host manages their own activities (0050), and
+    from 0.50.0 the host named and handed over, and the Administrator as activity administrator
+    (0050).
+    From 0.57.0 system roles are granted per organization, with login in two steps and the
+    authenticator app (0052), and the activity administrator is appointed per organization by its
+    organization administrator. 0.49.0 to 0.56.0 were also used, on a branch merged into 0.57.0,
+    for the steps of 0052.
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -278,7 +285,7 @@ paths:
         same 401. Five wrong passwords lock the username for 15 minutes, also when it has no
         account. A password can't answer a fresh authentication challenge.
 
-        From 0.53.0 (UC-FSA-1d, business rule 143, fsa-backend ADR 0050): a user account that
+        From 0.53.0 (UC-FSA-1d, business rule 143, fsa-backend ADR 0052): a user account that
         holds a system role gets no session for the password alone. In `development` and `test`
         the answer is 202 and a six-digit code goes to the user account's email address, valid
         for 15 minutes and five attempts; `POST /authentication/emailCode` with the challenge
@@ -534,7 +541,7 @@ paths:
     get:
       tags: [Authentication]
       operationId: listUserAccounts
-      summary: List the user accounts of an organization's people (fsa-backend ADR 0050)
+      summary: List the user accounts of an organization's people (fsa-backend ADR 0052)
       description: |
         Since 0.51.0. The people who belong to the organization now and have an active user
         account, ordered by username, for a customer administrator who appoints the
@@ -597,7 +604,10 @@ paths:
         with the role `hrAdministeredOrganization` (fsa-backend ADR 0035): there you manage
         everything related to party, for example add an organization that belongs to one. An
         organization that belongs to another isn't listed with that role; it follows the one at the
-        top. Another person's user account
+        top. From 0.49.0 those where you are Administrator are listed once more with the role
+        `administeredOrganization` (fsa-backend ADR 0052), so that the profile shows which
+        organization each system role is for; `facilityAdministrator` and `activityAdministrator`
+        are for every organization you belong to. Another person's user account
         and an unknown id both answer 403. Every read is audited.
       responses:
         '200':
@@ -625,7 +635,7 @@ paths:
         account. Another person's user account and an unknown id both answer 403. The user
         account of an Organization administrator, the contact person of a legal organization,
         can't be ended until the contact person is moved with `PATCH /organization/{id}`
-        (ADR 0012 and 0050 in fsa-backend).
+        (ADR 0012 and 0052 in fsa-backend).
       requestBody:
         required: true
         content:
@@ -666,7 +676,7 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant a system role to a user account (fsa-backend ADR 0050)
+      summary: Grant a system role to a user account (fsa-backend ADR 0052)
       description: |
         Who grants which (since 0.49.0):
 
@@ -675,13 +685,19 @@ paths:
         - `hrAdministrator` and `facilityAdministrator`: a customer administrator, to an active
           user account of someone who belongs to an organization, whichever customer their user
           account was created for. Until 0.49.0 the organization's administrator granted them.
+        - `activityAdministrator` (fsa-backend ADR 0050; per organization from 0.57.0, ADR 0052):
+          the organization's `organizationAdministrator`, for that organization, to someone who
+          belongs to it. The activity administrator sees, changes and ends every activity of the
+          organization, sees all its access requests and presence, and approves, declines and
+          revokes access requests also when the activity names other approvers. The
+          organization administrator counts as one without a grant.
 
         `organizationAdministrator` can't be granted: it follows the organization's contact
         person. Nobody grants or removes their own system role, so the last system administrator
         can't be removed.
 
         Since 0.50.0 a grant is for one organization: `organizationId` is required for
-        `hrAdministrator` and `facilityAdministrator`, who must belong to it, and left out for
+        `hrAdministrator`, `facilityAdministrator` and, from 0.57.0, `activityAdministrator`, who must belong to it, and left out for
         Film Site Access's own roles. `validFor` is optional: from now, and open-ended, by
         default. The role is held while the grant is valid, and for an organization only while
         the person belongs to it; it ends when they leave or the user account ends.
@@ -720,19 +736,19 @@ paths:
         required: true
         schema:
           type: string
-          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator]
+          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator, activityAdministrator]
       - name: organizationId
         in: query
         required: false
         description: |
-          The organization the grant is for (since 0.50.0). Required for `hrAdministrator` and
-          `facilityAdministrator`; left out for Film Site Access's own roles.
+          The organization the grant is for (since 0.50.0). Required for `hrAdministrator`,
+          `facilityAdministrator` and `activityAdministrator`; left out for Film Site Access's own roles.
         schema:
           type: string
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove a system role from a user account (fsa-backend ADR 0050)
+      summary: Remove a system role from a user account (fsa-backend ADR 0052)
       description: |
         Ends the grant now; the user account stays, and so does the grant, with its
         `endDateTime`, so it is clear afterwards who could do what and when (since 0.50.0). The
@@ -758,7 +774,7 @@ paths:
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountAuthenticatorApp
-      summary: Delete a user account's authenticator app (UC-FSA-18c, 0.55.0, fsa-backend ADR 0050)
+      summary: Delete a user account's authenticator app (UC-FSA-18c, 0.55.0, fsa-backend ADR 0052)
       description: |
         For a lost phone. Only a system administrator, and never for their own user account. The
         app's secret is deleted and its credential revoked, and the person is logged out on every
@@ -1247,11 +1263,15 @@ paths:
     get:
       tags: [Activity]
       operationId: listWork
-      summary: List the activities and access requests the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037, 0038)
+      summary: List the activities and access requests the caller sees (UC-FSA-3, TMF713, fsa-backend ADR 0037, 0038, 0050)
       description: |
-        The activities and access requests of the organizations the caller belongs to, and the
-        access requests where the caller is the visitor (ADR 0038). Someone who sees none gets
-        an empty list.
+        The activities the caller is host of, with their access requests; as activity
+        administrator, every activity and access request of the organizations the caller
+        belongs to (from 0.49.0, ADR 0050; until then everyone who belonged to the organization
+        saw them all). Also the activities that name the caller as visitor and their own access
+        requests (ADR 0043), and the access requests the caller is named approver of (ADR 0040).
+        The host is the individual who created the activity. Someone who sees none gets an
+        empty list.
       parameters:
         - name: workType
           in: query
@@ -1369,9 +1389,15 @@ paths:
       description: |
         Changes the name, the description, the places and the period. A property left out is
         kept. `place` replaces all places; an empty list removes them. An empty `description`
-        removes the description. The owner can't be changed. Who may is the same as adding:
-        everyone who belongs to the owner organization. Anyone else and an unknown id answer
-        the same 403. The activity keeps its id. Audited.
+        removes the description. The owner can't be changed. Who may: its host and an activity
+        administrator who belongs to the owner organization (from 0.49.0, ADR 0050); from 0.50.0
+        the organization's Administrator counts as activity administrator. Anyone else and an
+        unknown id answer the same 403. The activity keeps its id. Audited.
+
+        **Handing over** (from 0.50.0, ADR 0050): one `relatedParty` entry with role `host`, an
+        `Individual`, makes them the host. Given alone, the approvers and visitors are kept. The
+        new host belongs to the owner organization and has a user account; otherwise 422
+        `unknownHost`. A private activity can't be handed over (400).
 
         Its pending and approved access requests follow it (ADR 0047): a start or end that was
         the activity's becomes the new one, any other moves by as much as the start, cut to the
@@ -1381,8 +1407,10 @@ paths:
 
         **An access request** changes only its `state` (ADR 0039), given alone:
         `pending` to `acknowledged` (approved) or `rejected` (declined), and `acknowledged` to
-        `cancelled` (revoked). The host decides: everyone who belongs to the activity's
-        organization, but never the visitor of the request.
+        `cancelled` (revoked). The approvers the activity names decide, or the host when it
+        names none; the host also revokes (ADR 0039, 0040). An activity administrator of the
+        organization does all three, also when the activity names other approvers (ADR 0050).
+        Never the visitor of the request.
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
         an unknown id answer the same 403. Audited.
       requestBody:
@@ -1417,6 +1445,7 @@ paths:
           description: |
             `unknownPlace`: a place that isn't an active place of the owner's customer, or a
             location the owner doesn't have. `unknownApprover`: an approver who can't be named (see `WorkCreate`).
+            `unknownHost` (from 0.50.0): a host who doesn't belong to the owner organization or has no user account.
           content:
             application/json:
               schema:
@@ -1426,8 +1455,9 @@ paths:
       operationId: deleteWork
       summary: Delete an activity (UC-FSA-9c) or a pending access request (UC-FSA-4b), TMF713
       description: |
-        Removes the activity and frees its name. Who may is the same as adding. Anyone else and
-        an unknown id answer the same 403. Audited.
+        Removes the activity and frees its name. Who may is the same as changing it: its host
+        and an activity administrator (ADR 0050). Anyone else and an unknown id answer the same
+        403. Audited.
 
         An activity with access requests is ended, not deleted (ADR 0047): it is kept with an
         end date, isn't listed, can't be changed or take new requests, and its name is free.
@@ -1740,7 +1770,7 @@ paths:
         administrator of the parent organization. The name is unique within the parent, case
         ignored.
 
-        `relatedParty` (0.52.0, ADR 0050 in fsa-backend), only for a legal organization: exactly
+        `relatedParty` (0.52.0, ADR 0052 in fsa-backend), only for a legal organization: exactly
         one `{role: "contact", id}` moves the contact person to that individual, and with it the
         Organization administrator. The old person's grant ends, the new person's begins and
         names the caller. The new contact person must belong to the organization now and have an
@@ -1844,7 +1874,7 @@ paths:
       summary: List customers, newest first (UC-FSA-33a)
       description: |
         Only a customer administrator or customer support of Film Site Access (fsa-backend ADR
-        0050). Everyone else gets 403. Setting a customer up, approving and declining it: only a
+        0052). Everyone else gets 403. Setting a customer up, approving and declining it: only a
         customer administrator. Adding and ending a service afterwards: only customer support.
         Without `status`, declined customers are left out: they are kept but not listed.
       parameters:
@@ -1945,7 +1975,7 @@ paths:
       tags: [Customer]
       operationId: createService
       summary: Give an active customer a new service
-      description: Only customer support of Film Site Access (fsa-backend ADR 0050).
+      description: Only customer support of Film Site Access (fsa-backend ADR 0052).
       requestBody:
         required: true
         content:
@@ -1971,7 +2001,7 @@ paths:
       tags: [Customer]
       operationId: updateService
       summary: End a service now
-      description: Only customer support of Film Site Access (fsa-backend ADR 0050).
+      description: Only customer support of Film Site Access (fsa-backend ADR 0052).
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -2504,8 +2534,9 @@ paths:
       operationId: listPresence
       summary: List location access and presence (UC-FSA-19)
       description: |
-        The approved access requests the caller sees on `/work` (the host, the approvers, and
-        the visitor their own), with the visitor's presence. Listed when the access is valid
+        The approved access requests the caller sees on `/work` (the host, an activity
+        administrator of the organization, the approvers, and the visitor their own), with the
+        visitor's presence. Listed when the access is valid
         today, while the visitor is on site, and when they left today (ADR 0046).
       responses:
         '200':
@@ -3136,8 +3167,8 @@ components:
           type: string
         role:
           type: string
-          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to, and from 0.34.0 `hrAdministeredOrganization` for one of those where you are hr administrator (only in your own profile).'
-          enum: [contact, organization, hrAdministeredOrganization]
+          description: '`contact` for an organization''s contact person, `organization` for an organization an individual belongs to, and from 0.34.0 `hrAdministeredOrganization` for one of those where you are hr administrator, and from 0.49.0 `administeredOrganization` for one where you are Administrator (only in your own profile).'
+          enum: [contact, organization, hrAdministeredOrganization, administeredOrganization]
         '@referredType':
           type: string
           enum: [Individual, Organization]
@@ -3155,7 +3186,7 @@ components:
           type: array
           description: |
             The user account's system role grants that haven't ended: in force now, or starting
-            later (fsa-backend ADR 0050). Until 0.50.0 a list of names. `organizationAdministrator`
+            later (fsa-backend ADR 0052). Until 0.50.0 a list of names. `organizationAdministrator`
             (until 0.49.0 `administrator`) follows the organization's contact person; the others
             are granted with `POST /userAccount/{id}/systemRole`. A user account without a system
             role is a regular user.
@@ -3214,9 +3245,9 @@ components:
 
     SystemRoleName:
       type: string
-      enum: [systemAdministrator, customerAdministrator, customerSupport, organizationAdministrator, hrAdministrator, facilityAdministrator]
+      enum: [systemAdministrator, customerAdministrator, customerSupport, organizationAdministrator, hrAdministrator, facilityAdministrator, activityAdministrator]
       description: |
-        The six system roles (fsa-backend ADR 0050). The app writes them with a capital first
+        The six system roles (fsa-backend ADR 0052). The app writes them with a capital first
         letter, for example *Organization administrator* and *HR administrator*.
 
     SystemRoleGrant:
@@ -3240,12 +3271,12 @@ components:
       properties:
         name:
           type: string
-          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator]
+          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator, activityAdministrator]
         organizationId:
           type: string
           description: |
-            The organization the grant is for (since 0.50.0). Required for `hrAdministrator` and
-            `facilityAdministrator`; left out for Film Site Access's own roles.
+            The organization the grant is for (since 0.50.0). Required for `hrAdministrator`,
+            `facilityAdministrator` and `activityAdministrator`; left out for Film Site Access's own roles.
         validFor:
           allOf:
             - $ref: '#/components/schemas/ValidFor'
@@ -4135,7 +4166,9 @@ components:
           type: array
           description: |
             The organization that owns the activity, with role `owner` and its name, or for a
-            private activity the `Individual` who owns it (0.41.0, ADR 0042). An activity also has its approvers, role `approver` (ADR 0040); none means the host approves. An
+            private activity the `Individual` who owns it (0.41.0, ADR 0042). An activity also has its approvers, role `approver` (ADR 0040); none means the host approves.
+            From 0.50.0 an organization's activity names its host, the `Individual` with role
+            `host`, to those who manage it (ADR 0050); a visitor doesn't see it. An
             access request also has its visitor, an `Individual` with role `visitor` and full
             name.
           items:
@@ -4234,7 +4267,8 @@ components:
             For an activity, entries with role `approver` and `visitor`: they replace its
             approvers and its visitors, as in `WorkCreate` (0.42.0, ADR 0043), and must hold at
             least one visitor (400). No approver named: the caller becomes it. The owner can't be
-            changed.
+            changed. From 0.50.0 one entry with role `host`, an `Individual`, hands the activity
+            over; given alone, the approvers and visitors are kept (ADR 0050).
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         state:
@@ -4888,8 +4922,8 @@ components:
       properties:
         role:
           type: string
-          enum: [organization, owner, manager, visitor, approver]
-          description: '`organization` on a party role; `owner` on an organization''s own party role specification, a place and an activity; `manager` on a place (ADR 0027); `visitor` on an access request (ADR 0038); `approver` on an activity (ADR 0040).'
+          enum: [organization, owner, manager, visitor, approver, host]
+          description: '`organization` on a party role; `owner` on an organization''s own party role specification, a place and an activity; `manager` on a place (ADR 0027); `visitor` on an access request (ADR 0038); `approver` on an activity (ADR 0040); `host` on an activity (from 0.50.0, ADR 0050).'
         partyOrPartyRole:
           $ref: '#/components/schemas/PartyRef'
         partyRoleSpecification:
@@ -5060,7 +5094,7 @@ components:
       type: object
       description: |
         Either a new name for an organization that belongs to another (0.33.0, ADR 0034), or from
-        0.52.0 a new contact person for a legal organization (ADR 0050). Nothing else.
+        0.52.0 a new contact person for a legal organization (ADR 0052). Nothing else.
       minProperties: 1
       maxProperties: 1
       additionalProperties: false
