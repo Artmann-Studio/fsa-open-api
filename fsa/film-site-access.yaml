@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.52.0
+  version: 0.53.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -277,6 +277,14 @@ paths:
         A wrong password, an unknown username and an account without a password all get the
         same 401. Five wrong passwords lock the username for 15 minutes, also when it has no
         account. A password can't answer a fresh authentication challenge.
+
+        From 0.53.0 (UC-FSA-1d, business rule 143, fsa-backend ADR 0050): a user account that
+        holds a system role gets no session for the password alone. In `development` and `test`
+        the answer is 202 and a six-digit code goes to the user account's email address, valid
+        for 15 minutes and five attempts; `POST /authentication/emailCode` with the challenge
+        and the code signs in at `multiFactor`. Signing in again within a minute answers with the
+        same challenge and sends no other email. In `staging` and `production` such a sign-in
+        answers 403 `secondFactorNotAvailable` until the authenticator app is built.
       security: []
       requestBody:
         required: true
@@ -291,6 +299,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SignInResponse'
+        '202':
+          description: The password was right; the code from the email finishes the sign-in (0.53.0).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecondFactorRequired'
         '400':
           description: '`unknownAuthenticationMethod` or `passwordNotAllowedForChallenge`.'
           content:
@@ -303,8 +317,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: '`secondFactorNotAvailable` (0.53.0): a system role needs a second factor that this environment has not yet.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           description: '`tooManySignInAttempts`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /authentication/emailCode:
+    post:
+      tags: [Authentication]
+      operationId: signInWithEmailCode
+      summary: Finish signing in with the code from the email (UC-FSA-1d, 0.53.0)
+      description: |
+        The second step after a 202 from `POST /authentication/password`, in `development` and
+        `test` only. A right code signs in at `multiFactor`, method `emailCode`. The code is used
+        once. A wrong code, a used, replaced or unknown challenge, and an ended user account all
+        answer 400. Both steps are audited, never with the code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeSignInRequest'
+      responses:
+        '200':
+          description: 'Signed in. Send the access token as `Authorization: Bearer`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResponse'
+        '400':
+          description: '`invalidVerificationCode`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`verificationCodeExpired`: sign in with the password again for a new code.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again for a new code.'
           content:
             application/json:
               schema:
@@ -3112,8 +3175,8 @@ components:
           $ref: '#/components/schemas/AuthenticationLevel'
         category:
           type: string
-          enum: [password, singleSignOn, digitalId]
-          description: Decides only where the app shows the method.
+          enum: [password, singleSignOn, digitalId, secondFactor]
+          description: Decides only where the app shows the method. `secondFactor` (0.53.0) is never listed as a way to sign in.
         supportedFlow:
           type: array
           items:
@@ -3184,6 +3247,41 @@ components:
         lifecycleStatus:
           type: string
           enum: [terminated]
+
+    SecondFactorRequired:
+      type: object
+      description: |
+        0.53.0, UC-FSA-1d: the password was right and the user account holds a system role. A code
+        went to its email address; send it with `authenticationChallengeId` to
+        `POST /authentication/emailCode`.
+      required: [authenticationChallengeId, expiresAtUtc, allowedAuthenticationMethod, message, '@type']
+      properties:
+        authenticationChallengeId:
+          type: string
+        expiresAtUtc:
+          type: string
+          format: date-time
+          description: When the code expires.
+        allowedAuthenticationMethod:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuthenticationMethod'
+        message:
+          type: string
+          description: For display.
+        '@type':
+          type: string
+          enum: [SecondFactorRequired]
+
+    EmailCodeSignInRequest:
+      type: object
+      required: [authenticationChallengeId, code]
+      properties:
+        authenticationChallengeId:
+          type: string
+        code:
+          type: string
+          description: The six digits from the email.
 
     SignInResponse:
       type: object
