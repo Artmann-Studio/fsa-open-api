@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.53.0
+  version: 0.54.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -283,8 +283,13 @@ paths:
         the answer is 202 and a six-digit code goes to the user account's email address, valid
         for 15 minutes and five attempts; `POST /authentication/emailCode` with the challenge
         and the code signs in at `multiFactor`. Signing in again within a minute answers with the
-        same challenge and sends no other email. In `staging` and `production` such a sign-in
-        answers 403 `secondFactorNotAvailable` until the authenticator app is built.
+        same challenge and sends no other email.
+
+        From 0.54.0: in `staging` and `production` the second factor is an authenticator app. The
+        202 names method `authenticatorApp` and sends no email; send the app's code to
+        `POST /authentication/authenticatorApp`. A user account that has no app yet gets method
+        `emailCode`: the code from the email answers `AuthenticatorAppSetupRequired`, with the
+        secret to connect the app. The 403 `secondFactorNotAvailable` is gone.
       security: []
       requestBody:
         required: true
@@ -300,7 +305,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SignInResponse'
         '202':
-          description: The password was right; the code from the email finishes the sign-in (0.53.0).
+          description: The password was right; the method in `allowedAuthenticationMethod` finishes the sign-in (0.53.0).
           content:
             application/json:
               schema:
@@ -313,12 +318,6 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: '`invalidCredentials`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: '`secondFactorNotAvailable` (0.53.0): a system role needs a second factor that this environment has not yet.'
           content:
             application/json:
               schema:
@@ -336,10 +335,64 @@ paths:
       operationId: signInWithEmailCode
       summary: Finish signing in with the code from the email (UC-FSA-1d, 0.53.0)
       description: |
-        The second step after a 202 from `POST /authentication/password`, in `development` and
-        `test` only. A right code signs in at `multiFactor`, method `emailCode`. The code is used
-        once. A wrong code, a used, replaced or unknown challenge, and an ended user account all
-        answer 400. Both steps are audited, never with the code.
+        The second step after a 202 from `POST /authentication/password` with method
+        `emailCode`. In `development` and `test` a right code signs in at `multiFactor`, method
+        `emailCode`. Where the second factor is the authenticator app and the user account has
+        none yet (0.54.0), a right code answers 202 `AuthenticatorAppSetupRequired` instead, with
+        no session. The code is used once. A wrong code, a used, replaced or unknown challenge,
+        and an ended user account all answer 400. Both steps are audited, never with the code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeSignInRequest'
+      responses:
+        '200':
+          description: 'Signed in. Send the access token as `Authorization: Bearer`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResponse'
+        '202':
+          description: The code was right; connect the authenticator app with the secret and send its first code (0.54.0).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticatorAppSetupRequired'
+        '400':
+          description: '`invalidVerificationCode`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`verificationCodeExpired`: sign in with the password again for a new code.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again for a new code.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /authentication/authenticatorApp:
+    post:
+      tags: [Authentication]
+      operationId: signInWithAuthenticatorApp
+      summary: Finish signing in with the code from the authenticator app (UC-FSA-1d, UC-FSA-18a, 0.54.0)
+      description: |
+        The second step where the second factor is an authenticator app, after a 202
+        `SecondFactorRequired` with method `authenticatorApp`, or after a 202
+        `AuthenticatorAppSetupRequired` from `POST /authentication/emailCode`. A right code
+        signs in at `multiFactor`, method `authenticatorApp`; after a setup it also connects the
+        app (audited as `addAuthenticationMethod`). Any standard app works: RFC 6238, SHA-1, six
+        digits, 30 seconds. A code is accepted one step early or late, and each step only once.
+        The errors are those of `POST /authentication/emailCode`.
       security: []
       requestBody:
         required: true
@@ -355,19 +408,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/SignInResponse'
         '400':
-          description: '`invalidVerificationCode`.'
+          description: '`invalidVerificationCode`: a wrong or already used code, or a used, replaced or unknown challenge.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '410':
-          description: '`verificationCodeExpired`: sign in with the password again for a new code.'
+          description: '`verificationCodeExpired`: sign in with the password again.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again for a new code.'
+          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again.'
           content:
             application/json:
               schema:
@@ -3251,9 +3304,11 @@ components:
     SecondFactorRequired:
       type: object
       description: |
-        0.53.0, UC-FSA-1d: the password was right and the user account holds a system role. A code
-        went to its email address; send it with `authenticationChallengeId` to
-        `POST /authentication/emailCode`.
+        0.53.0, UC-FSA-1d: the password was right and the user account holds a system role.
+        With method `emailCode` a code went to its email address; send it with
+        `authenticationChallengeId` to `POST /authentication/emailCode`. With method
+        `authenticatorApp` (0.54.0) no email is sent; send the app's code to
+        `POST /authentication/authenticatorApp`.
       required: [authenticationChallengeId, expiresAtUtc, allowedAuthenticationMethod, message, '@type']
       properties:
         authenticationChallengeId:
@@ -3273,6 +3328,33 @@ components:
           type: string
           enum: [SecondFactorRequired]
 
+    AuthenticatorAppSetupRequired:
+      type: object
+      description: |
+        0.54.0, UC-FSA-18a: the code from the email was right and the user account must connect
+        an authenticator app. Show `provisioningUri` as a QR code, or `secret` to type in; then
+        send the app's first code with `authenticationChallengeId` to
+        `POST /authentication/authenticatorApp`. Not shown again: a new setup gives a new secret.
+      required: [authenticationChallengeId, expiresAtUtc, secret, provisioningUri, message, '@type']
+      properties:
+        authenticationChallengeId:
+          type: string
+        expiresAtUtc:
+          type: string
+          format: date-time
+        secret:
+          type: string
+          description: The app's secret in Base32, without padding.
+        provisioningUri:
+          type: string
+          description: '`otpauth://totp/...` with the secret, issuer `Film Site Access`, SHA1, 6 digits, 30 seconds.'
+        message:
+          type: string
+          description: For display.
+        '@type':
+          type: string
+          enum: [AuthenticatorAppSetupRequired]
+
     EmailCodeSignInRequest:
       type: object
       required: [authenticationChallengeId, code]
@@ -3281,7 +3363,7 @@ components:
           type: string
         code:
           type: string
-          description: The six digits from the email.
+          description: The six digits from the email, or from the authenticator app (0.54.0).
 
     SignInResponse:
       type: object
