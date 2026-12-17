@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.49.0
+  version: 0.50.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -29,7 +29,9 @@ info:
     and from 0.44.0 a visitor without a user account is invited by email (0045), and from 0.45.0
     presence from approved access and the phone's position (0046), and from 0.46.0 approved access
     counts as being on site, the phone registering leaving and coming back (0046, amended), and
-    from 0.49.0 the activity administrator, and the host manages their own activities (0050).
+    from 0.49.0 the activity administrator, and the host manages their own activities (0050), and
+    from 0.50.0 the host named and handed over, and the Administrator as activity administrator
+    (0050).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1161,8 +1163,14 @@ paths:
         Changes the name, the description, the places and the period. A property left out is
         kept. `place` replaces all places; an empty list removes them. An empty `description`
         removes the description. The owner can't be changed. Who may: its host and an activity
-        administrator who belongs to the owner organization (from 0.49.0, ADR 0050). Anyone
-        else and an unknown id answer the same 403. The activity keeps its id. Audited.
+        administrator who belongs to the owner organization (from 0.49.0, ADR 0050); from 0.50.0
+        the organization's Administrator counts as activity administrator. Anyone else and an
+        unknown id answer the same 403. The activity keeps its id. Audited.
+
+        **Handing over** (from 0.50.0, ADR 0050): one `relatedParty` entry with role `host`, an
+        `Individual`, makes them the host. Given alone, the approvers and visitors are kept. The
+        new host belongs to the owner organization and has a user account; otherwise 422
+        `unknownHost`. A private activity can't be handed over (400).
 
         Its pending and approved access requests follow it (ADR 0047): a start or end that was
         the activity's becomes the new one, any other moves by as much as the start, cut to the
@@ -1210,6 +1218,7 @@ paths:
           description: |
             `unknownPlace`: a place that isn't an active place of the owner's customer, or a
             location the owner doesn't have. `unknownApprover`: an approver who can't be named (see `WorkCreate`).
+            `unknownHost` (from 0.50.0): a host who doesn't belong to the owner organization or has no user account.
           content:
             application/json:
               schema:
@@ -3771,7 +3780,9 @@ components:
           type: array
           description: |
             The organization that owns the activity, with role `owner` and its name, or for a
-            private activity the `Individual` who owns it (0.41.0, ADR 0042). An activity also has its approvers, role `approver` (ADR 0040); none means the host approves. An
+            private activity the `Individual` who owns it (0.41.0, ADR 0042). An activity also has its approvers, role `approver` (ADR 0040); none means the host approves.
+            From 0.50.0 an organization's activity names its host, the `Individual` with role
+            `host`, to those who manage it (ADR 0050); a visitor doesn't see it. An
             access request also has its visitor, an `Individual` with role `visitor` and full
             name.
           items:
@@ -3870,7 +3881,8 @@ components:
             For an activity, entries with role `approver` and `visitor`: they replace its
             approvers and its visitors, as in `WorkCreate` (0.42.0, ADR 0043), and must hold at
             least one visitor (400). No approver named: the caller becomes it. The owner can't be
-            changed.
+            changed. From 0.50.0 one entry with role `host`, an `Individual`, hands the activity
+            over; given alone, the approvers and visitors are kept (ADR 0050).
           items:
             $ref: '#/components/schemas/RelatedPartyOrPartyRole'
         state:
@@ -4524,8 +4536,8 @@ components:
       properties:
         role:
           type: string
-          enum: [organization, owner, manager, visitor, approver]
-          description: '`organization` on a party role; `owner` on an organization''s own party role specification, a place and an activity; `manager` on a place (ADR 0027); `visitor` on an access request (ADR 0038); `approver` on an activity (ADR 0040).'
+          enum: [organization, owner, manager, visitor, approver, host]
+          description: '`organization` on a party role; `owner` on an organization''s own party role specification, a place and an activity; `manager` on a place (ADR 0027); `visitor` on an access request (ADR 0038); `approver` on an activity (ADR 0040); `host` on an activity (from 0.50.0, ADR 0050).'
         partyOrPartyRole:
           $ref: '#/components/schemas/PartyRef'
         partyRoleSpecification:
