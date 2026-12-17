@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.60.0
+  version: 0.61.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -40,7 +40,8 @@ info:
     amended). From 0.59.0 at least three individuals are system administrator: a revocation that
     would leave none answers 409, and in staging and production one that would leave fewer than
     three (0052, amended). From 0.60.0 a person may grant themselves a lower role they may
-    grant to others, never the system administrator (0052, amended).
+    grant to others, never the system administrator (0052, amended). From 0.61.0 a sole owner's
+    organization number is masked, and `soleOwner` says why (0053).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -3154,6 +3155,11 @@ components:
         isLegalEntity:
           type: boolean
           description: True when the organization has an organization number (0.31.0).
+        soleOwner:
+          type: boolean
+          description: |
+            True for a person who runs a business alone. Their organization number can be their own
+            identity number, so `identificationId` is masked for everyone (0.61.0, ADR 0053).
         organizationParentRelationship:
           $ref: '#/components/schemas/OrganizationParentRelationship'
         organizationChildRelationship:
@@ -3171,6 +3177,7 @@ components:
             properties:
               identificationId:
                 type: string
+                description: The organization number, or `••••••-••••` when `soleOwner` is true.
               identificationType:
                 type: string
         contactMedium:
@@ -4338,6 +4345,13 @@ components:
               type: string
             organizationNumber:
               type: string
+              description: |
+                Absent for an individual. `••••••-••••` when `soleOwner` is true.
+            soleOwner:
+              type: boolean
+              description: |
+                True for a person who runs a business alone. Absent for an individual
+                (0.61.0, ADR 0053).
             countryOfJurisdiction:
               type: string
               pattern: '^[A-Z]{2}$'
