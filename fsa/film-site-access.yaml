@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.55.0
+  version: 0.56.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -543,10 +543,24 @@ paths:
         them. Each has its username, the
         individual's id and name only (`contactMedium` is empty), and only the system role grants
         for this organization. Anyone else, and an unknown organization, answer 403. Audited.
+
+        From 0.56.0, with `username` instead of `organizationId` (UC-FSA-18c): the user accounts
+        with exactly that username, case and spaces aside, ended ones too, for a system
+        administrator who helps a person who lost their authenticator app. Each has the
+        individual's id and name, its system role grants and its `credential`. No search: the
+        whole username must be given. An empty list when none has it; anyone but a system
+        administrator answers 403. Audited, never with the username.
       parameters:
         - name: organizationId
           in: query
-          required: true
+          required: false
+          description: Required unless `username` is given.
+          schema:
+            type: string
+        - name: username
+          in: query
+          required: false
+          description: The whole username, an email address (0.56.0). Only for a system administrator.
           schema:
             type: string
       responses:
@@ -559,7 +573,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/UserAccount'
         '400':
-          description: '`organizationIdRequired`.'
+          description: '`organizationIdRequired`: neither `organizationId` nor `username`.'
           content:
             application/json:
               schema:
@@ -3162,9 +3176,41 @@ components:
           description: |
             The individual the user account belongs to, with the organizations it belongs to now
             in `relatedParty`. Only from `GET /userAccount/{id}` (UC-FSA-15).
+        credential:
+          type: array
+          description: |
+            0.56.0, only from `GET /userAccount?username=`: the user account's authenticator app,
+            for a system administrator (UC-FSA-18c). Empty when it has none.
+          items:
+            $ref: '#/components/schemas/Credential'
         '@type':
           type: string
           enum: [UserAccount]
+
+    Credential:
+      type: object
+      description: |
+        0.56.0, TMF720 Credential (fsa-backend ADR 0005): what proves a digital identity at
+        sign-in. So far only an authenticator app; never its secret.
+      required: [id, authenticationMethodId, lifecycleStatus, validFor, '@type']
+      properties:
+        id:
+          type: string
+        authenticationMethodId:
+          type: string
+          enum: [authenticatorApp]
+        lifecycleStatus:
+          type: string
+          enum: [active, suspended, revoked]
+        validFor:
+          $ref: '#/components/schemas/ValidFor'
+        confirmedAtUtc:
+          type: string
+          format: date-time
+          description: When the app's first code connected it; left out while it is being connected.
+        '@type':
+          type: string
+          enum: [Credential]
 
     SystemRoleName:
       type: string
