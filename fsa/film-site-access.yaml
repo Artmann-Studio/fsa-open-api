@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.54.0
+  version: 0.55.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -737,6 +737,36 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /userAccount/{id}/authenticatorApp:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [Authentication]
+      operationId: deleteUserAccountAuthenticatorApp
+      summary: Delete a user account's authenticator app (UC-FSA-18c, 0.55.0, fsa-backend ADR 0050)
+      description: |
+        For a lost phone. Only a system administrator, and never for their own user account. The
+        app's secret is deleted and its credential revoked, and the person is logged out on every
+        device. At the next login they connect a new app with the password and a code by email.
+        An app still being connected is deleted too. Audited as `deleteAuthenticationMethod`.
+      responses:
+        '204':
+          description: Deleted, and every session of the user account has ended.
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          description: '`notAllowed`: not a system administrator, one''s own user account, or an unknown user account; they answer the same.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: '`noAuthenticatorApp`: the user account has no authenticator app.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /emergency:
     get:
