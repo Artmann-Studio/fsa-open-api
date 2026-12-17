@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.50.0
+  version: 0.57.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -32,6 +32,10 @@ info:
     from 0.49.0 the activity administrator, and the host manages their own activities (0050), and
     from 0.50.0 the host named and handed over, and the Administrator as activity administrator
     (0050).
+    From 0.57.0 system roles are granted per organization, with login in two steps and the
+    authenticator app (0052), and the activity administrator is appointed per organization by its
+    organization administrator. 0.49.0 to 0.56.0 were also used, on a branch merged into 0.57.0,
+    for the steps of 0052.
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -280,6 +284,19 @@ paths:
         A wrong password, an unknown username and an account without a password all get the
         same 401. Five wrong passwords lock the username for 15 minutes, also when it has no
         account. A password can't answer a fresh authentication challenge.
+
+        From 0.53.0 (UC-FSA-1d, business rule 143, fsa-backend ADR 0052): a user account that
+        holds a system role gets no session for the password alone. In `development` and `test`
+        the answer is 202 and a six-digit code goes to the user account's email address, valid
+        for 15 minutes and five attempts; `POST /authentication/emailCode` with the challenge
+        and the code signs in at `multiFactor`. Signing in again within a minute answers with the
+        same challenge and sends no other email.
+
+        From 0.54.0: in `staging` and `production` the second factor is an authenticator app. The
+        202 names method `authenticatorApp` and sends no email; send the app's code to
+        `POST /authentication/authenticatorApp`. A user account that has no app yet gets method
+        `emailCode`: the code from the email answers `AuthenticatorAppSetupRequired`, with the
+        secret to connect the app. The 403 `secondFactorNotAvailable` is gone.
       security: []
       requestBody:
         required: true
@@ -294,6 +311,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SignInResponse'
+        '202':
+          description: The password was right; the method in `allowedAuthenticationMethod` finishes the sign-in (0.53.0).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecondFactorRequired'
         '400':
           description: '`unknownAuthenticationMethod` or `passwordNotAllowedForChallenge`.'
           content:
@@ -308,6 +331,103 @@ paths:
                 $ref: '#/components/schemas/Error'
         '429':
           description: '`tooManySignInAttempts`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /authentication/emailCode:
+    post:
+      tags: [Authentication]
+      operationId: signInWithEmailCode
+      summary: Finish signing in with the code from the email (UC-FSA-1d, 0.53.0)
+      description: |
+        The second step after a 202 from `POST /authentication/password` with method
+        `emailCode`. In `development` and `test` a right code signs in at `multiFactor`, method
+        `emailCode`. Where the second factor is the authenticator app and the user account has
+        none yet (0.54.0), a right code answers 202 `AuthenticatorAppSetupRequired` instead, with
+        no session. The code is used once. A wrong code, a used, replaced or unknown challenge,
+        and an ended user account all answer 400. Both steps are audited, never with the code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeSignInRequest'
+      responses:
+        '200':
+          description: 'Signed in. Send the access token as `Authorization: Bearer`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResponse'
+        '202':
+          description: The code was right; connect the authenticator app with the secret and send its first code (0.54.0).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticatorAppSetupRequired'
+        '400':
+          description: '`invalidVerificationCode`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`verificationCodeExpired`: sign in with the password again for a new code.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again for a new code.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /authentication/authenticatorApp:
+    post:
+      tags: [Authentication]
+      operationId: signInWithAuthenticatorApp
+      summary: Finish signing in with the code from the authenticator app (UC-FSA-1d, UC-FSA-18a, 0.54.0)
+      description: |
+        The second step where the second factor is an authenticator app, after a 202
+        `SecondFactorRequired` with method `authenticatorApp`, or after a 202
+        `AuthenticatorAppSetupRequired` from `POST /authentication/emailCode`. A right code
+        signs in at `multiFactor`, method `authenticatorApp`; after a setup it also connects the
+        app (audited as `addAuthenticationMethod`). Any standard app works: RFC 6238, SHA-1, six
+        digits, 30 seconds. A code is accepted one step early or late, and each step only once.
+        The errors are those of `POST /authentication/emailCode`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeSignInRequest'
+      responses:
+        '200':
+          description: 'Signed in. Send the access token as `Authorization: Bearer`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResponse'
+        '400':
+          description: '`invalidVerificationCode`: a wrong or already used code, or a used, replaced or unknown challenge.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: '`verificationCodeExpired`: sign in with the password again.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again.'
           content:
             application/json:
               schema:
@@ -417,6 +537,59 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /userAccount:
+    get:
+      tags: [Authentication]
+      operationId: listUserAccounts
+      summary: List the user accounts of an organization's people (fsa-backend ADR 0052)
+      description: |
+        Since 0.51.0. The people who belong to the organization now and have an active user
+        account, ordered by username, for a customer administrator who appoints the
+        organization's HR administrator and Facility administrator, and from 0.52.0 for the
+        organization's own Organization administrator, who chooses a new contact person among
+        them. Each has its username, the
+        individual's id and name only (`contactMedium` is empty), and only the system role grants
+        for this organization. Anyone else, and an unknown organization, answer 403. Audited.
+
+        From 0.56.0, with `username` instead of `organizationId` (UC-FSA-18c): the user accounts
+        with exactly that username, case and spaces aside, ended ones too, for a system
+        administrator who helps a person who lost their authenticator app. Each has the
+        individual's id and name, its system role grants and its `credential`. No search: the
+        whole username must be given. An empty list when none has it; anyone but a system
+        administrator answers 403. Audited, never with the username.
+      parameters:
+        - name: organizationId
+          in: query
+          required: false
+          description: Required unless `username` is given.
+          schema:
+            type: string
+        - name: username
+          in: query
+          required: false
+          description: The whole username, an email address (0.56.0). Only for a system administrator.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The user accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserAccount'
+        '400':
+          description: '`organizationIdRequired`: neither `organizationId` nor `username`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /userAccount/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -432,7 +605,7 @@ paths:
         everything related to party, for example add an organization that belongs to one. An
         organization that belongs to another isn't listed with that role; it follows the one at the
         top. From 0.49.0 those where you are Administrator are listed once more with the role
-        `administeredOrganization` (fsa-backend ADR 0050), so that the profile shows which
+        `administeredOrganization` (fsa-backend ADR 0052), so that the profile shows which
         organization each system role is for; `facilityAdministrator` and `activityAdministrator`
         are for every organization you belong to. Another person's user account
         and an unknown id both answer 403. Every read is audited.
@@ -460,8 +633,9 @@ paths:
         The user account is kept, not deleted: it can't sign in or get a new password again,
         and every session of it ends. Its email address can sign up again, as a new user
         account. Another person's user account and an unknown id both answer 403. The user
-        account that administers an organization can't be ended until the administration is
-        handed over (ADR 0012 in fsa-backend).
+        account of an Organization administrator, the contact person of a legal organization,
+        can't be ended until the contact person is moved with `PATCH /organization/{id}`
+        (ADR 0012 and 0052 in fsa-backend).
       requestBody:
         required: true
         content:
@@ -490,7 +664,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: '`lastOrganizationAdministrator`.'
+          description: '`lastOrganizationAdministrator`: the caller is the contact person and Organization administrator of an organization; move the contact person first.'
           content:
             application/json:
               schema:
@@ -502,25 +676,35 @@ paths:
     post:
       tags: [Authentication]
       operationId: createUserAccountSystemRole
-      summary: Grant the hr administrator, facility administrator or activity administrator to a user account (fsa-backend ADR 0025, 0027, 0050)
+      summary: Grant a system role to a user account (fsa-backend ADR 0052)
       description: |
-        Only `hrAdministrator`, `facilityAdministrator` and `activityAdministrator` can be
-        granted this way. The organization's Administrator grants them.
+        Who grants which (since 0.49.0):
 
-        `hrAdministrator`: to a user account of a member of the organization; until members' user accounts can be linked to the organization,
-        in practice the Administrator's own.
+        - `systemAdministrator`, `customerAdministrator` and `customerSupport`, Film Site Access's
+          own roles: a system administrator, to an active user account in Film Site Access.
+        - `hrAdministrator` and `facilityAdministrator`: a customer administrator, to an active
+          user account of someone who belongs to an organization, whichever customer their user
+          account was created for. Until 0.49.0 the organization's administrator granted them.
+        - `activityAdministrator` (fsa-backend ADR 0050; per organization from 0.57.0, ADR 0052):
+          the organization's `organizationAdministrator`, for that organization, to someone who
+          belongs to it. The activity administrator sees, changes and ends every activity of the
+          organization, sees all its access requests and presence, and approves, declines and
+          revokes access requests also when the activity names other approvers. The
+          organization administrator counts as one without a grant.
 
-        `facilityAdministrator` (until 0.25.0 `workplaceAdministrator`): to the user account of
-        anyone who belongs to the same organization as the Administrator, whichever customer
-        their user accounts were created for (ADR 0027). The facility administrator is responsible for places.
+        `organizationAdministrator` can't be granted: it follows the organization's contact
+        person. Nobody grants or removes their own system role, so the last system administrator
+        can't be removed.
 
-        `activityAdministrator` (from 0.49.0): with the same rule as `facilityAdministrator`
-        (ADR 0050). The activity administrator sees, changes and ends every activity of the
-        organizations they belong to, sees all their access requests and presence, and approves,
-        declines and revokes access requests also when the activity names other approvers.
+        Since 0.50.0 a grant is for one organization: `organizationId` is required for
+        `hrAdministrator`, `facilityAdministrator` and, from 0.57.0, `activityAdministrator`, who must belong to it, and left out for
+        Film Site Access's own roles. `validFor` is optional: from now, and open-ended, by
+        default. The role is held while the grant is valid, and for an organization only while
+        the person belongs to it; it ends when they leave or the user account ends.
 
-        Anyone else, and an unknown user account, answers 403. Granting a role the user account
-        already has answers 204 too. Audited.
+        Anyone else, an unknown user account and an unknown organization answer 403. Granting a
+        role the user account already has for the organization answers 204 too, and keeps the
+        grant as it is. Audited, with the organization.
       requestBody:
         required: true
         content:
@@ -531,7 +715,10 @@ paths:
         '204':
           description: The user account has the system role.
         '400':
-          description: '`invalidSystemRole`: not a system role that can be granted.'
+          description: |
+            `invalidSystemRole`: not a system role that can be granted. `organizationIdRequired`
+            or `organizationIdNotAllowed`: the role and `organizationId` don't go together.
+            `invalidOrganizationId`. `invalidValidFor`: it starts in the past, or ends before it starts.
           content:
             application/json:
               schema:
@@ -549,19 +736,29 @@ paths:
         required: true
         schema:
           type: string
-          enum: [hrAdministrator, facilityAdministrator, activityAdministrator]
+          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator, activityAdministrator]
+      - name: organizationId
+        in: query
+        required: false
+        description: |
+          The organization the grant is for (since 0.50.0). Required for `hrAdministrator`,
+          `facilityAdministrator` and `activityAdministrator`; left out for Film Site Access's own roles.
+        schema:
+          type: string
     delete:
       tags: [Authentication]
       operationId: deleteUserAccountSystemRole
-      summary: Remove the hr administrator, facility administrator or activity administrator from a user account (fsa-backend ADR 0025, 0027, 0050)
+      summary: Remove a system role from a user account (fsa-backend ADR 0052)
       description: |
-        Removes the association; the user account stays. The same rules as granting. Removing
-        a role the user account doesn't have answers 204 too. Audited.
+        Ends the grant now; the user account stays, and so does the grant, with its
+        `endDateTime`, so it is clear afterwards who could do what and when (since 0.50.0). The
+        same rules as granting. Removing a role the user account doesn't have answers 204 too.
+        Audited.
       responses:
         '204':
-          description: The user account doesn't have the system role.
+          description: The user account doesn't have the system role for the organization.
         '400':
-          description: '`invalidSystemRole`.'
+          description: '`invalidSystemRole`, `organizationIdRequired`, `organizationIdNotAllowed` or `invalidOrganizationId`.'
           content:
             application/json:
               schema:
@@ -570,6 +767,36 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /userAccount/{id}/authenticatorApp:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [Authentication]
+      operationId: deleteUserAccountAuthenticatorApp
+      summary: Delete a user account's authenticator app (UC-FSA-18c, 0.55.0, fsa-backend ADR 0052)
+      description: |
+        For a lost phone. Only a system administrator, and never for their own user account. The
+        app's secret is deleted and its credential revoked, and the person is logged out on every
+        device. At the next login they connect a new app with the password and a code by email.
+        An app still being connected is deleted too. Audited as `deleteAuthenticationMethod`.
+      responses:
+        '204':
+          description: Deleted, and every session of the user account has ended.
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          description: '`notAllowed`: not a system administrator, one''s own user account, or an unknown user account; they answer the same.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: '`noAuthenticatorApp`: the user account has no authenticator app.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /emergency:
     get:
@@ -1535,11 +1762,22 @@ paths:
     patch:
       tags: [Party]
       operationId: patchOrganization
-      summary: Change the name of an organization that belongs to another (ADR 0034)
+      summary: Rename an organization that belongs to another, or move a legal organization's contact person
       description: |
-        Only `name`, and only for an organization that belongs to another (0.33.0). Only an hr
+        Either `name` or `relatedParty`, not both.
+
+        `name`, only for an organization that belongs to another (0.33.0, ADR 0034). Only an hr
         administrator of the parent organization. The name is unique within the parent, case
-        ignored. Every attempt is audited.
+        ignored.
+
+        `relatedParty` (0.52.0, ADR 0052 in fsa-backend), only for a legal organization: exactly
+        one `{role: "contact", id}` moves the contact person to that individual, and with it the
+        Organization administrator. The old person's grant ends, the new person's begins and
+        names the caller. The new contact person must belong to the organization now and have an
+        active user account. Only the organization's Organization administrator or a Customer
+        administrator.
+
+        Every attempt is audited, the move as `moveContactPerson`.
       requestBody:
         required: true
         content:
@@ -1554,7 +1792,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Organization'
         '400':
-          description: '`invalidOrganization`: no name, or something else than the name.'
+          description: '`invalidOrganization`: neither or both of `name` and `relatedParty`, something else, or not exactly one related party with role `contact`.'
           content:
             application/json:
               schema:
@@ -1563,14 +1801,22 @@ paths:
           $ref: '#/components/responses/NotAuthenticated'
         '403':
           description: |
-            `organizationAccessDenied`: not an hr administrator of the parent, an organization that
-            belongs to none, or an unknown id.
+            `organizationAccessDenied`: for `name`, not an hr administrator of the parent, an
+            organization that belongs to none, or an unknown id; for `relatedParty`, not the
+            Organization administrator or a Customer administrator, an organization that belongs
+            to another, or an unknown id.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
           description: '`organizationNameInUse`: the parent already has an organization with that name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: '`contactPersonNotEligible`: the new contact person doesn''t belong to the organization or has no active user account.'
           content:
             application/json:
               schema:
@@ -1627,7 +1873,9 @@ paths:
       operationId: listCustomers
       summary: List customers, newest first (UC-FSA-33a)
       description: |
-        Only a user account with the CustomerAdministrator system role. Everyone else gets 403.
+        Only a customer administrator or customer support of Film Site Access (fsa-backend ADR
+        0052). Everyone else gets 403. Setting a customer up, approving and declining it: only a
+        customer administrator. Adding and ending a service afterwards: only customer support.
         Without `status`, declined customers are left out: they are kept but not listed.
       parameters:
         - name: status
@@ -1727,6 +1975,7 @@ paths:
       tags: [Customer]
       operationId: createService
       summary: Give an active customer a new service
+      description: Only customer support of Film Site Access (fsa-backend ADR 0052).
       requestBody:
         required: true
         content:
@@ -1752,6 +2001,7 @@ paths:
       tags: [Customer]
       operationId: updateService
       summary: End a service now
+      description: Only customer support of Film Site Access (fsa-backend ADR 0052).
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -1966,9 +2216,10 @@ paths:
       operationId: createPermissionSet
       summary: Assign a permission to a user account
       description: |
-        `managePrivacyPolicy` and `manageTermsOfUse`: only a customer administrator of Film Site
-        Access itself, to a user account of Film Site Access. `actOnBehalfOf`: the Administrator
-        of the customer the user account belongs to; its permission needs a `managedAssetGroup` naming the party.
+        `managePrivacyPolicy` and `manageTermsOfUse`: only a system administrator of Film Site
+        Access itself (since 0.49.0; before, a customer administrator), to a user account of Film
+        Site Access. `actOnBehalfOf`: the organization administrator of the customer the user
+        account belongs to, or in Film Site Access a system administrator; its permission needs a `managedAssetGroup` naming the party.
       requestBody:
         required: true
         content:
@@ -2236,7 +2487,8 @@ paths:
         `ended` and its end set to now (or to its start, if it hasn't started). When it was the
         individual's last active role in the organization, the membership ends too, and the
         individual no longer administers the organization. An ended role answers 403 like an
-        unknown one. Those who
+        unknown one. The contact person's last role in a legal organization can't end until the
+        contact person is moved (0.52.0, 409 `contactPersonMustBeMoved`). Those who
         administer the organization may, in version 0.3 every member; anyone else, and an unknown
         role, answers 403. Audited.
       parameters:
@@ -2261,7 +2513,10 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: '`partyRoleExists`: the individual already has that role in the organization.'
+          description: |
+            `partyRoleExists`: the individual already has that role in the organization.
+            `contactPersonMustBeMoved` (0.52.0): ending the contact person's last role in the
+            organization; move the contact person with `PATCH /organization/{id}` first.
           content:
             application/json:
               schema:
@@ -2930,11 +3185,13 @@ components:
         systemRole:
           type: array
           description: |
-            For example `administrator`. Granted by the backend, except `hrAdministrator`,
-            `facilityAdministrator` and `activityAdministrator`, which the organization's
-            Administrator grants (fsa-backend ADR 0025, 0027, 0050).
+            The user account's system role grants that haven't ended: in force now, or starting
+            later (fsa-backend ADR 0052). Until 0.50.0 a list of names. `organizationAdministrator`
+            (until 0.49.0 `administrator`) follows the organization's contact person; the others
+            are granted with `POST /userAccount/{id}/systemRole`. A user account without a system
+            role is a regular user.
           items:
-            type: string
+            $ref: '#/components/schemas/SystemRoleGrant'
         digitalIdentity:
           type: array
           description: Ids of the digital identities that may sign in (ADR 0005).
@@ -2950,9 +3207,63 @@ components:
           description: |
             The individual the user account belongs to, with the organizations it belongs to now
             in `relatedParty`. Only from `GET /userAccount/{id}` (UC-FSA-15).
+        credential:
+          type: array
+          description: |
+            0.56.0, only from `GET /userAccount?username=`: the user account's authenticator app,
+            for a system administrator (UC-FSA-18c). Empty when it has none.
+          items:
+            $ref: '#/components/schemas/Credential'
         '@type':
           type: string
           enum: [UserAccount]
+
+    Credential:
+      type: object
+      description: |
+        0.56.0, TMF720 Credential (fsa-backend ADR 0005): what proves a digital identity at
+        sign-in. So far only an authenticator app; never its secret.
+      required: [id, authenticationMethodId, lifecycleStatus, validFor, '@type']
+      properties:
+        id:
+          type: string
+        authenticationMethodId:
+          type: string
+          enum: [authenticatorApp]
+        lifecycleStatus:
+          type: string
+          enum: [active, suspended, revoked]
+        validFor:
+          $ref: '#/components/schemas/ValidFor'
+        confirmedAtUtc:
+          type: string
+          format: date-time
+          description: When the app's first code connected it; left out while it is being connected.
+        '@type':
+          type: string
+          enum: [Credential]
+
+    SystemRoleName:
+      type: string
+      enum: [systemAdministrator, customerAdministrator, customerSupport, organizationAdministrator, hrAdministrator, facilityAdministrator, activityAdministrator]
+      description: |
+        The six system roles (fsa-backend ADR 0052). The app writes them with a capital first
+        letter, for example *Organization administrator* and *HR administrator*.
+
+    SystemRoleGrant:
+      type: object
+      required: [name, validFor]
+      description: A system role granted to a user account (since 0.50.0), as TMF672 grants a permission.
+      properties:
+        name:
+          $ref: '#/components/schemas/SystemRoleName'
+        organizationId:
+          type: string
+          description: The organization the grant is for. Left out for Film Site Access's own roles.
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/ValidFor'
+          description: '`endDateTime` is left out while the grant is open-ended, the default.'
 
     SystemRoleCreate:
       type: object
@@ -2960,7 +3271,18 @@ components:
       properties:
         name:
           type: string
-          enum: [hrAdministrator, facilityAdministrator, activityAdministrator]
+          enum: [systemAdministrator, customerAdministrator, customerSupport, hrAdministrator, facilityAdministrator, activityAdministrator]
+        organizationId:
+          type: string
+          description: |
+            The organization the grant is for (since 0.50.0). Required for `hrAdministrator`,
+            `facilityAdministrator` and `activityAdministrator`; left out for Film Site Access's own roles.
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/ValidFor'
+          description: |
+            Optional (since 0.50.0). `startDateTime` defaults to now and can't be in the past;
+            `endDateTime` is left out for an open-ended grant, the default.
 
     CustomerStatusValue:
       type: string
@@ -3013,8 +3335,8 @@ components:
           $ref: '#/components/schemas/AuthenticationLevel'
         category:
           type: string
-          enum: [password, singleSignOn, digitalId]
-          description: Decides only where the app shows the method.
+          enum: [password, singleSignOn, digitalId, secondFactor]
+          description: Decides only where the app shows the method. `secondFactor` (0.53.0) is never listed as a way to sign in.
         supportedFlow:
           type: array
           items:
@@ -3085,6 +3407,70 @@ components:
         lifecycleStatus:
           type: string
           enum: [terminated]
+
+    SecondFactorRequired:
+      type: object
+      description: |
+        0.53.0, UC-FSA-1d: the password was right and the user account holds a system role.
+        With method `emailCode` a code went to its email address; send it with
+        `authenticationChallengeId` to `POST /authentication/emailCode`. With method
+        `authenticatorApp` (0.54.0) no email is sent; send the app's code to
+        `POST /authentication/authenticatorApp`.
+      required: [authenticationChallengeId, expiresAtUtc, allowedAuthenticationMethod, message, '@type']
+      properties:
+        authenticationChallengeId:
+          type: string
+        expiresAtUtc:
+          type: string
+          format: date-time
+          description: When the code expires.
+        allowedAuthenticationMethod:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuthenticationMethod'
+        message:
+          type: string
+          description: For display.
+        '@type':
+          type: string
+          enum: [SecondFactorRequired]
+
+    AuthenticatorAppSetupRequired:
+      type: object
+      description: |
+        0.54.0, UC-FSA-18a: the code from the email was right and the user account must connect
+        an authenticator app. Show `provisioningUri` as a QR code, or `secret` to type in; then
+        send the app's first code with `authenticationChallengeId` to
+        `POST /authentication/authenticatorApp`. Not shown again: a new setup gives a new secret.
+      required: [authenticationChallengeId, expiresAtUtc, secret, provisioningUri, message, '@type']
+      properties:
+        authenticationChallengeId:
+          type: string
+        expiresAtUtc:
+          type: string
+          format: date-time
+        secret:
+          type: string
+          description: The app's secret in Base32, without padding.
+        provisioningUri:
+          type: string
+          description: '`otpauth://totp/...` with the secret, issuer `Film Site Access`, SHA1, 6 digits, 30 seconds.'
+        message:
+          type: string
+          description: For display.
+        '@type':
+          type: string
+          enum: [AuthenticatorAppSetupRequired]
+
+    EmailCodeSignInRequest:
+      type: object
+      required: [authenticationChallengeId, code]
+      properties:
+        authenticationChallengeId:
+          type: string
+        code:
+          type: string
+          description: The six digits from the email, or from the authenticator app (0.54.0).
 
     SignInResponse:
       type: object
@@ -4706,14 +5092,36 @@ components:
 
     OrganizationUpdate:
       type: object
-      description: A new name for an organization that belongs to another (0.33.0, ADR 0034). Nothing else.
-      required: [name]
+      description: |
+        Either a new name for an organization that belongs to another (0.33.0, ADR 0034), or from
+        0.52.0 a new contact person for a legal organization (ADR 0052). Nothing else.
+      minProperties: 1
+      maxProperties: 1
       additionalProperties: false
       properties:
         name:
           type: string
           minLength: 1
           maxLength: 200
+        relatedParty:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ContactPersonRef'
+
+    ContactPersonRef:
+      type: object
+      description: The individual who becomes the organization's contact person (0.52.0).
+      required: [role, id]
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum: [contact]
+        id:
+          type: string
+          description: The individual's id.
 
     OrganizationRef:
       type: object
