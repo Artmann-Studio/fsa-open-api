@@ -49,8 +49,8 @@ info:
     administrator may move the contact person and list an organization's user accounts, a Customer
     administrator may find user accounts by username, and a grant found by username has
     `organizationName` (0052, amended 2026-12-18). From 0.65.0 the access points of a place
-    (UC-FSA-6, UC-FSA-8a–8c, 0055), with valid from, valid to and operational status (0055,
-    amended).
+    (UC-FSA-6, UC-FSA-8a–8c, 0055), with valid from, valid to and an operating status after TMF638 Service
+    (0055, amended).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -3948,7 +3948,7 @@ components:
         An entry or exit point of a place (information object AccessPoint, business term 680,
         fsa-backend ADR 0055). It belongs to exactly one place. The lock that secures it is a
         resource, not part of it.
-      required: [id, name, accessPointType, place, validFor, operationalState, '@type']
+      required: [id, name, accessPointType, place, validFor, operatingStatus, '@type']
       properties:
         id:
           type: string
@@ -3964,8 +3964,8 @@ components:
           $ref: '#/components/schemas/GeographicSiteRef'
         validFor:
           $ref: '#/components/schemas/AccessPointValidFor'
-        operationalState:
-          $ref: '#/components/schemas/AccessPointOperationalState'
+        operatingStatus:
+          $ref: '#/components/schemas/AccessPointOperatingStatus'
         '@type':
           type: string
           enum: [AccessPoint]
@@ -3986,12 +3986,14 @@ components:
           format: date-time
           description: After `startDateTime`.
 
-    AccessPointOperationalState:
+    AccessPointOperatingStatus:
       type: string
-      enum: [enable, disable]
+      enum: [pending, running, degraded, limited, failed, stopped, unknown]
       description: |
-        Whether the access point can be used now, TMF639's `operationalState`: `disable`, for
-        example, while a gate is out of order. Doesn't change its period.
+        Whether the access point works now, a selection from TMF638 Service's `operatingStatus`
+        (version 5, fsa-backend ADR 0055): `pending` not in operation yet, `running` in operation,
+        `degraded` works less well, `limited` works with restrictions, `failed` out of order,
+        `stopped` closed on purpose, `unknown`. Doesn't change its period.
 
     AccessPointType:
       type: string
@@ -4015,10 +4017,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/AccessPointValidFor'
           description: Left out, the access point is valid from when it is added, with no end.
-        operationalState:
+        operatingStatus:
           allOf:
-            - $ref: '#/components/schemas/AccessPointOperationalState'
-          description: Left out, `enable`.
+            - $ref: '#/components/schemas/AccessPointOperatingStatus'
+          description: Left out, `running`.
         place:
           type: object
           required: [id]
@@ -4036,8 +4038,8 @@ components:
           allOf:
             - $ref: '#/components/schemas/AccessPointValidFor'
           description: Replaces the period; an `endDateTime` left out removes the end.
-        operationalState:
-          $ref: '#/components/schemas/AccessPointOperationalState'
+        operatingStatus:
+          $ref: '#/components/schemas/AccessPointOperatingStatus'
         name:
           type: string
           minLength: 1
