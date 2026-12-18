@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.64.0
+  version: 0.65.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -48,7 +48,8 @@ info:
     contact person from their user account, by moving it to someone who takes over: a System
     administrator may move the contact person and list an organization's user accounts, a Customer
     administrator may find user accounts by username, and a grant found by username has
-    `organizationName` (0052, amended 2026-12-18).
+    `organizationName` (0052, amended 2026-12-18). From 0.65.0 the access points of a place
+    (UC-FSA-6, UC-FSA-8a–8c, 0055).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -77,6 +78,11 @@ tags:
       Places and sub-places as TMF674 GeographicSite: add (UC-FSA-7a), change (UC-FSA-7b),
       archive and read (fsa-backend ADR 0026, 0027), also a place created for another
       organization, and a location's emergency area.
+  - name: Access point
+    description: |
+      The entry and exit points of a place, the information object AccessPoint (fsa-backend ADR
+      0055): list (UC-FSA-6), add (UC-FSA-8a), change (UC-FSA-8b) and delete (UC-FSA-8c). No TM
+      Forum Open API covers an access point.
   - name: Activity
     description: |
       Activities as TMF713 Work, the information object ActivityAssignment (fsa-backend ADR
@@ -1298,6 +1304,133 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /accessPoint:
+    get:
+      tags: [Access point]
+      operationId: listAccessPoints
+      summary: List access points (UC-FSA-6)
+      description: |
+        The access points of every place the caller sees that isn't archived (fsa-backend ADR
+        0026, 0027), by name. Someone who sees no places gets an empty list. With `place.id`,
+        those of one place; a place the caller doesn't see, or an archived one, answers 403.
+      parameters:
+        - name: place.id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only the access points of this place.
+      responses:
+        '200':
+          description: The access points.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AccessPoint'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Access point]
+      operationId: createAccessPoint
+      summary: Add an access point to a place (UC-FSA-8a)
+      description: |
+        Only a facility administrator who belongs to the place's manager, the same as changing the
+        place (ADR 0027, 0055). Anyone else and an unknown place answer the same 403
+        `accessPointAccessDenied`. The name is unique within
+        the place, ignoring case and accents. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessPointCreate'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessPoint'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/AccessPointConflict'
+  /accessPoint/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Access point]
+      operationId: retrieveAccessPoint
+      summary: Read one access point
+      description: With the same visibility as its place. Any other id answers 403.
+      responses:
+        '200':
+          description: The access point.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessPoint'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [Access point]
+      operationId: patchAccessPoint
+      summary: Change an access point (UC-FSA-8b)
+      description: |
+        Changes the name, the description and the type; a property left out is kept, and an empty
+        `description` removes it. The access point keeps its id and its place. The same facility
+        administrator as adding. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessPointUpdate'
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessPoint'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/AccessPointConflict'
+    delete:
+      tags: [Access point]
+      operationId: deleteAccessPoint
+      summary: Delete an access point (UC-FSA-8c)
+      description: |
+        Deletes the access point; it can't be undone. Nothing refers to an access point yet
+        (ADR 0055). The same facility administrator as adding. Audited.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`placeArchived`: the place is archived.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /work:
     get:
       tags: [Activity]
@@ -2976,6 +3109,15 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
 
+    AccessPointConflict:
+      description: |
+        `accessPointExists`: the place already has an access point with that name.
+        `placeArchived`: the place is archived, so its access points can't be changed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
   schemas:
     # MARK: Common
 
@@ -3797,6 +3939,82 @@ components:
         source:
           type: string
           enum: [address, manual]
+
+    AccessPoint:
+      type: object
+      description: |
+        An entry or exit point of a place (information object AccessPoint, business term 680,
+        fsa-backend ADR 0055). It belongs to exactly one place. The lock that secures it is a
+        resource, not part of it.
+      required: [id, name, accessPointType, place, '@type']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: Unique within the place, ignoring case and accents.
+          example: Main gate
+        description:
+          type: string
+        accessPointType:
+          $ref: '#/components/schemas/AccessPointType'
+        place:
+          $ref: '#/components/schemas/GeographicSiteRef'
+        '@type':
+          type: string
+          enum: [AccessPoint]
+
+    AccessPointType:
+      type: string
+      enum: [gate, door, reception, other]
+      description: What kind of entry or exit it is.
+
+    AccessPointCreate:
+      type: object
+      required: [name, accessPointType, place]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+        accessPointType:
+          $ref: '#/components/schemas/AccessPointType'
+        place:
+          type: object
+          required: [id]
+          description: The place the access point belongs to.
+          properties:
+            id:
+              type: string
+
+    AccessPointUpdate:
+      type: object
+      description: At least one property (UC-FSA-8b). The place can't be changed.
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+          description: Empty removes the description.
+        accessPointType:
+          $ref: '#/components/schemas/AccessPointType'
+
+    GeographicSiteRef:
+      type: object
+      required: [id, '@referredType']
+      properties:
+        id:
+          type: string
+        '@referredType':
+          type: string
+          enum: [GeographicSite]
 
     GeographicSite:
       type: object
