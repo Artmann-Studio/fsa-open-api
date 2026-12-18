@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.62.0
+  version: 0.63.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -42,7 +42,11 @@ info:
     three (0052, amended). From 0.60.0 a person may grant themselves a lower role they may
     grant to others, never the system administrator (0052, amended). From 0.61.0 a sole owner's
     organization number is masked, and `soleOwner` says why; sign-up asks, and the contact person or
-    a Customer administrator changes it (0053).
+    a Customer administrator changes it (0053). From 0.63.0 a System administrator or Customer
+    administrator removes a person as contact person from their user account, by moving it to
+    someone who takes over: a System administrator may move the contact person and list an
+    organization's user accounts, a Customer administrator may find user accounts by username, and
+    a grant found by username has `organizationName` (0052, amended 2026-12-18).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -553,16 +557,19 @@ paths:
         Since 0.51.0. The people who belong to the organization now and have an active user
         account, ordered by username, for the organization's own Organization administrator
         (from 0.52.0), who chooses a new contact person among them and from 0.58.0 appoints its
-        HR, Facility and Activity administrators, and for a customer administrator, who moves the
-        contact person when the Organization administrator is gone. Each has its username, the
+        HR, Facility and Activity administrators, and for a customer administrator and, from
+        0.63.0, a system administrator, who move the contact person when the Organization
+        administrator is gone. Each has its username, the
         individual's id and name only (`contactMedium` is empty), and only the system role grants
         for this organization. Anyone else, and an unknown organization, answer 403. Audited.
 
         From 0.56.0, with `username` instead of `organizationId` (UC-FSA-18c): the user accounts
         with exactly that username, case and spaces aside, ended ones too, for a system
-        administrator who helps a person who lost their authenticator app. Each has the
-        individual's id and name, its system role grants and its `credential`. No search: the
-        whole username must be given. An empty list when none has it; anyone but a system
+        administrator who helps a person who lost their authenticator app, and from 0.63.0 for a
+        customer administrator, who removes a person as contact person. Each has the
+        individual's id and name and its system role grants, from 0.63.0 with `organizationName`;
+        only for a system administrator its `credential`. No search: the whole username must be
+        given. An empty list when none has it; anyone but a system administrator or customer
         administrator answers 403. Audited, never with the username.
       parameters:
         - name: organizationId
@@ -574,7 +581,7 @@ paths:
         - name: username
           in: query
           required: false
-          description: The whole username, an email address (0.56.0). Only for a system administrator.
+          description: The whole username, an email address (0.56.0). Only for a system administrator or, from 0.63.0, a customer administrator.
           schema:
             type: string
       responses:
@@ -1805,8 +1812,8 @@ paths:
         one `{role: "contact", id}` moves the contact person to that individual, and with it the
         Organization administrator. The old person's grant ends, the new person's begins and
         names the caller. The new contact person must belong to the organization now and have an
-        active user account. Only the organization's Organization administrator or a Customer
-        administrator.
+        active user account. Only the organization's Organization administrator, a Customer
+        administrator or, from 0.63.0, a System administrator.
 
         `soleOwner` (0.61.0, ADR 0053 in fsa-backend), only for a legal organization: whether it is a
         person who runs a business alone. Only the organization's contact person or a Customer
@@ -1838,8 +1845,8 @@ paths:
           description: |
             `organizationAccessDenied`: for `name`, not an hr administrator of the parent, an
             organization that belongs to none, or an unknown id; for `relatedParty`, not the
-            Organization administrator or a Customer administrator, an organization that belongs
-            to another, or an unknown id; for `soleOwner`, not the contact person or a Customer
+            Organization administrator, a Customer administrator or a System administrator, an
+            organization that belongs to another, or an unknown id; for `soleOwner`, not the contact person or a Customer
             administrator, an organization that belongs to another, or an unknown id.
           content:
             application/json:
@@ -3323,7 +3330,8 @@ components:
           type: array
           description: |
             0.56.0, only from `GET /userAccount?username=`: the user account's authenticator app,
-            for a system administrator (UC-FSA-18c). Empty when it has none.
+            for a system administrator (UC-FSA-18c). Empty when it has none; left out for a
+            customer administrator (0.63.0).
           items:
             $ref: '#/components/schemas/Credential'
         '@type':
@@ -3372,6 +3380,12 @@ components:
         organizationId:
           type: string
           description: The organization the grant is for. Left out for Film Site Access's own roles.
+        organizationName:
+          type: string
+          readOnly: true
+          description: |
+            0.63.0, only from `GET /userAccount?username=`: the legal name of the organization the
+            grant is for, so that the person can be removed as its contact person.
         validFor:
           allOf:
             - $ref: '#/components/schemas/ValidFor'
