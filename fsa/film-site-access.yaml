@@ -49,7 +49,8 @@ info:
     administrator may move the contact person and list an organization's user accounts, a Customer
     administrator may find user accounts by username, and a grant found by username has
     `organizationName` (0052, amended 2026-12-18). From 0.65.0 the access points of a place
-    (UC-FSA-6, UC-FSA-8a–8c, 0055).
+    (UC-FSA-6, UC-FSA-8a–8c, 0055), with valid from, valid to and operational status (0055,
+    amended).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1387,8 +1388,9 @@ paths:
       operationId: patchAccessPoint
       summary: Change an access point (UC-FSA-8b)
       description: |
-        Changes the name, the description and the type; a property left out is kept, and an empty
-        `description` removes it. The access point keeps its id and its place. The same facility
+        Changes the name, the description, the type, the period (`validFor`) and the operational
+        status; a property left out is kept, and an empty `description` removes it. `validFor`
+        replaces the whole period. The access point keeps its id and its place. The same facility
         administrator as adding. Audited.
       requestBody:
         required: true
@@ -3946,7 +3948,7 @@ components:
         An entry or exit point of a place (information object AccessPoint, business term 680,
         fsa-backend ADR 0055). It belongs to exactly one place. The lock that secures it is a
         resource, not part of it.
-      required: [id, name, accessPointType, place, '@type']
+      required: [id, name, accessPointType, place, validFor, operationalState, '@type']
       properties:
         id:
           type: string
@@ -3960,9 +3962,36 @@ components:
           $ref: '#/components/schemas/AccessPointType'
         place:
           $ref: '#/components/schemas/GeographicSiteRef'
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        operationalState:
+          $ref: '#/components/schemas/AccessPointOperationalState'
         '@type':
           type: string
           enum: [AccessPoint]
+
+    AccessPointValidFor:
+      type: object
+      description: |
+        When the access point exists (fsa-backend ADR 0055, amended 2026-12-18). Either may be in
+        the past or the future. No `endDateTime`: it has no end. An access point whose end has
+        passed is still listed.
+      required: [startDateTime]
+      properties:
+        startDateTime:
+          type: string
+          format: date-time
+        endDateTime:
+          type: string
+          format: date-time
+          description: After `startDateTime`.
+
+    AccessPointOperationalState:
+      type: string
+      enum: [enable, disable]
+      description: |
+        Whether the access point can be used now, TMF639's `operationalState`: `disable`, for
+        example, while a gate is out of order. Doesn't change its period.
 
     AccessPointType:
       type: string
@@ -3982,6 +4011,14 @@ components:
           maxLength: 255
         accessPointType:
           $ref: '#/components/schemas/AccessPointType'
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointValidFor'
+          description: Left out, the access point is valid from when it is added, with no end.
+        operationalState:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointOperationalState'
+          description: Left out, `enable`.
         place:
           type: object
           required: [id]
@@ -3995,6 +4032,12 @@ components:
       description: At least one property (UC-FSA-8b). The place can't be changed.
       minProperties: 1
       properties:
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointValidFor'
+          description: Replaces the period; an `endDateTime` left out removes the end.
+        operationalState:
+          $ref: '#/components/schemas/AccessPointOperationalState'
         name:
           type: string
           minLength: 1
