@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.62.0
+  version: 0.63.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -42,7 +42,9 @@ info:
     three (0052, amended). From 0.60.0 a person may grant themselves a lower role they may
     grant to others, never the system administrator (0052, amended). From 0.61.0 a sole owner's
     organization number is masked, and `soleOwner` says why; sign-up asks, and the contact person or
-    a Customer administrator changes it (0053).
+    a Customer administrator changes it (0053). From 0.63.0 a System administrator, a Customer
+    administrator and the organization's own Organization administrator see it in full (0053,
+    amended).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -3235,7 +3237,9 @@ components:
           type: boolean
           description: |
             True for a person who runs a business alone. Their organization number can be their own
-            identity number, so `identificationId` is masked for everyone (0.61.0, ADR 0053). A Swedish
+            identity number, so `identificationId` is masked (0.61.0, ADR 0053), except to a System
+            administrator, a Customer administrator and the organization's own Organization
+            administrator, who see it in full (0.63.0, ADR 0053 amended 2026-12-18). A Swedish
             personal identity number is masked also when this is false.
         organizationParentRelationship:
           $ref: '#/components/schemas/OrganizationParentRelationship'
@@ -4424,7 +4428,8 @@ components:
               type: string
               description: |
                 Absent for an individual. `••••••-••••` for a sole owner and for any Swedish personal
-                identity number.
+                identity number, except to a System administrator, a Customer administrator and the
+                organization's own Organization administrator (0.63.0, ADR 0053 amended).
             soleOwner:
               type: boolean
               description: |
