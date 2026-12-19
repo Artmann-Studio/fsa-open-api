@@ -1389,9 +1389,14 @@ paths:
       summary: Change an access point (UC-FSA-8b)
       description: |
         Changes the name, the description, the type, the period (`validFor`) and the operational
-        status; a property left out is kept, and an empty `description` removes it. `validFor`
-        replaces the whole period. The access point keeps its id and its place. The same facility
-        administrator as adding. Audited.
+        status, and moves it to another place (`place`); a property left out is kept, and an empty
+        `description` removes it. `validFor` replaces the whole period; the first and last place
+        follow it, and a period that would leave out a place in `placeHistory` is 400. `place`
+        moves the access point from `place.validFor.startDateTime`, or now, until its end: the
+        place then ends, and later places are replaced (fsa-backend ADR 0055, amended
+        2026-12-19). A move needs the right at the new place and at every place it ends, and stays
+        within the organization's places; an access point can be moved away from an archived place,
+        not to one. The access point keeps its id. Audited.
       requestBody:
         required: true
         content:
@@ -3113,8 +3118,9 @@ components:
 
     AccessPointConflict:
       description: |
-        `accessPointExists`: the place already has an access point with that name.
-        `placeArchived`: the place is archived, so its access points can't be changed.
+        `accessPointExists`: the place already has an access point with that name at that time.
+        `placeArchived`: the place is archived: its access points can't be changed, only moved
+        away, and none can be moved to it.
       content:
         application/json:
           schema:
@@ -3946,29 +3952,54 @@ components:
       type: object
       description: |
         An entry or exit point of a place (information object AccessPoint, business term 680,
-        fsa-backend ADR 0055). It belongs to exactly one place. The lock that secures it is a
-        resource, not part of it.
-      required: [id, name, accessPointType, place, validFor, operatingStatus, '@type']
+        fsa-backend ADR 0055). It belongs to exactly one place at a time, and may move to another
+        (amended 2026-12-19). The lock that secures it is a resource, not part of it.
+      required: [id, name, accessPointType, place, validFor, operatingStatus, placeHistory, '@type']
       properties:
         id:
           type: string
         name:
           type: string
-          description: Unique within the place, ignoring case and accents.
+          description: Unique within a place at the same time, ignoring case and accents.
           example: Main gate
         description:
           type: string
         accessPointType:
           $ref: '#/components/schemas/AccessPointType'
         place:
-          $ref: '#/components/schemas/GeographicSiteRef'
+          allOf:
+            - $ref: '#/components/schemas/GeographicSiteRef'
+          description: |
+            The place it belongs to now: before it starts its first place, after it ends its last.
         validFor:
           $ref: '#/components/schemas/AccessPointValidFor'
         operatingStatus:
           $ref: '#/components/schemas/AccessPointOperatingStatus'
+        placeHistory:
+          type: array
+          minItems: 1
+          description: |
+            Every place it belongs to, each with its period, by start. Together they cover
+            `validFor` without gaps or overlaps: the first starts with it, each ends where the
+            next starts, and the last ends with it.
+          items:
+            $ref: '#/components/schemas/AccessPointPlace'
         '@type':
           type: string
           enum: [AccessPoint]
+
+    AccessPointPlace:
+      type: object
+      description: A place an access point belongs to, a GeographicSite, and when.
+      required: [id, validFor, '@referredType']
+      properties:
+        id:
+          type: string
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        '@referredType':
+          type: string
+          enum: [GeographicSite]
 
     AccessPointValidFor:
       type: object
@@ -4031,9 +4062,27 @@ components:
 
     AccessPointUpdate:
       type: object
-      description: At least one property (UC-FSA-8b). The place can't be changed.
+      description: At least one property (UC-FSA-8b).
       minProperties: 1
       properties:
+        place:
+          type: object
+          required: [id]
+          description: |
+            Moves the access point to this place, in the same organization's places, from
+            `validFor.startDateTime` until its end.
+          properties:
+            id:
+              type: string
+            validFor:
+              type: object
+              description: |
+                Only `startDateTime`, within the access point's `validFor`: left out, now. The end
+                is the access point's or its next move's; `endDateTime` is 400.
+              properties:
+                startDateTime:
+                  type: string
+                  format: date-time
         validFor:
           allOf:
             - $ref: '#/components/schemas/AccessPointValidFor'
