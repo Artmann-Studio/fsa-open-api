@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.64.0
+  version: 0.65.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -48,7 +48,10 @@ info:
     contact person from their user account, by moving it to someone who takes over: a System
     administrator may move the contact person and list an organization's user accounts, a Customer
     administrator may find user accounts by username, and a grant found by username has
-    `organizationName` (0052, amended 2026-12-18).
+    `organizationName` (0052, amended 2026-12-18). From 0.65.0 the anonymous endpoints are rate
+    limited and answer `429 tooManyRequests` with `Retry-After`: email verification per IP
+    address and new codes per user account, sign-in and password reset per IP address. Wrong
+    verification codes count for an hour, also against a new code.
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -213,10 +216,12 @@ paths:
       operationId: verifyEmail
       summary: Verify email and choose a password (UC-FSA-31c)
       description: |
-        The code is valid for 15 minutes and five attempts. A password that breaks the
-        policy (12–128 characters, not the email address) is refused without using up an
-        attempt. An unknown user account answers like a wrong code. Before 2026-12-01 the
-        path was `/customer/{id}/emailVerification`.
+        The code is valid for 15 minutes and five attempts. Wrong attempts count for an hour,
+        also against a new code, so asking for one doesn't give five more. A password that
+        breaks the policy (12–128 characters, not the email address) is refused without using
+        up an attempt. An unknown user account answers like a wrong code. Calls are limited per
+        IP address, together with `POST /userAccount/{id}/emailVerificationCode`. Before
+        2026-12-01 the path was `/customer/{id}/emailVerification`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -252,7 +257,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: '`tooManyVerificationAttempts`. Ask for a new code.'
+          description: |
+            `tooManyVerificationAttempts`: five wrong codes within the hour; ask for a new code in an hour.
+            `tooManyRequests`: too many calls from this IP address; try again after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
@@ -263,13 +273,19 @@ paths:
       tags: [Sign-up]
       operationId: resendEmailVerificationCode
       summary: Send a new code (UC-FSA-31c)
-      description: Replaces the earlier code while the address isn't verified. Answers 204 in every case, so it doesn't reveal which user accounts exist.
+      description: |
+        Replaces the earlier code while the address isn't verified. Answers 204 whether or not
+        the user account exists, so it doesn't reveal which do. Sends nothing while five wrong
+        codes within the hour lock verification. At most five new codes per user account an
+        hour, and calls per IP address together with `POST /userAccount/{id}/emailVerification`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '204':
           description: A new code has been sent, if the user account is waiting for verification.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /authenticationMethod:
     get:
@@ -296,7 +312,11 @@ paths:
       description: |
         A wrong password, an unknown username and an account without a password all get the
         same 401. Five wrong passwords lock the username for 15 minutes, also when it has no
-        account. A password can't answer a fresh authentication challenge.
+        account. A password can't answer a fresh authentication challenge. Calls from one IP
+        address are limited together with the second step (`POST /authentication/emailCode`,
+        `POST /authentication/authenticatorApp`) and password reset
+        (`POST /authentication/passwordResetCode`, `POST /authentication/passwordReset`), apart
+        from email verification.
 
         From 0.53.0 (UC-FSA-1d, business rule 143, fsa-backend ADR 0052): a user account that
         holds a system role gets no session for the password alone. In `development` and `test`
@@ -343,7 +363,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: '`tooManySignInAttempts`.'
+          description: |
+            `tooManySignInAttempts`: five wrong passwords lock the username for 15 minutes.
+            `tooManyRequests`: too many calls from this IP address; try again after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
@@ -394,7 +419,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again for a new code.'
+          description: |
+            `tooManyVerificationAttempts`: five wrong codes; sign in with the password again for a new code.
+            `tooManyRequests`: too many calls from this IP address; try again after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
@@ -440,7 +470,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: '`tooManyVerificationAttempts`: five wrong codes; sign in with the password again.'
+          description: |
+            `tooManyVerificationAttempts`: five wrong codes; sign in with the password again.
+            `tooManyRequests`: too many calls from this IP address; try again after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
@@ -510,6 +545,8 @@ paths:
       responses:
         '204':
           description: A code has been sent, if the username has a user account with a password.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /authentication/passwordReset:
     post:
@@ -544,7 +581,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: '`tooManyVerificationAttempts`. Ask for a new code.'
+          description: |
+            `tooManyVerificationAttempts`: five wrong codes; ask for a new code.
+            `tooManyRequests`: too many calls from this IP address; try again after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
@@ -2975,6 +3017,22 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: '`tooManyRequests`: too many calls from this IP address, or for this user account. Try again after `Retry-After`.'
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  headers:
+    RetryAfter:
+      description: Seconds until a call is allowed again.
+      schema:
+        type: integer
+        minimum: 0
 
   schemas:
     # MARK: Common
