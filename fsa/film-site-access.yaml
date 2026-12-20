@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.65.0
+  version: 0.66.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -51,7 +51,10 @@ info:
     `organizationName` (0052, amended 2026-12-18). From 0.65.0 the anonymous endpoints are rate
     limited and answer `429 tooManyRequests` with `Retry-After`: email verification per IP
     address and new codes per user account, sign-in and password reset per IP address. Wrong
-    verification codes count for an hour, also against a new code.
+    verification codes count for an hour, also against a new code. From 0.66.0 a registration has
+    20 wrong codes in all, then `410 verificationLocked`; signing up again with the same email
+    address replaces an unverified registration, an individual's too, at most three times in 24
+    hours (`429 tooManySignUps`) (fsa-backend ADR 0007 and 0022, amended 2026-12-20).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -168,6 +171,14 @@ paths:
         using their own user account: leave `contactPerson` out. No code is sent and the
         customer is `pending` at once. Not signed in, a contact person whose email address
         already has a user account gets `409 contactPersonHasUserAccount`: sign in first.
+
+        **Signing up again** with an email address that isn't verified yet replaces that
+        registration (2026-12-20): the earlier user account is ended and kept, the individual
+        stays the same, and the new user account gets a new code with all its attempts. This is
+        the way back after `410 verificationLocked`. A user account with a password, or one that
+        signed up an organization, isn't replaced by an individual sign-up; the organization is
+        signed up again instead (ADR 0022). One email address may replace a registration at
+        most three times in 24 hours.
       security:
         - {}
         - bearerAuth: []
@@ -188,7 +199,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           description: |
-            `contactMediumInUse` or `organizationInUse`: already signed up. An organization whose
+            `contactMediumInUse` or `organizationInUse`: already signed up, and verified. An
+            individual whose email address isn't verified yet isn't in use either. An organization whose
             contact person hasn't verified the email address yet isn't in use: signing it up
             again replaces that sign-up, also when signed in (fsa-backend ADR 0022). The code goes
             to the new address; signed in, none is needed. `contactPersonHasUserAccount`: sign in
@@ -209,6 +221,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: |
+            `tooManySignUps`: this email address has replaced an unverified registration three
+            times in the last 24 hours. Try again tomorrow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /userAccount/{id}/emailVerification:
     post:
@@ -217,7 +237,8 @@ paths:
       summary: Verify email and choose a password (UC-FSA-31c)
       description: |
         The code is valid for 15 minutes and five attempts. Wrong attempts count for an hour,
-        also against a new code, so asking for one doesn't give five more. A password that
+        also against a new code, so asking for one doesn't give five more. A registration has
+        20 wrong codes in all, however many new codes it gets. A password that
         breaks the policy (12–128 characters, not the email address) is refused without using
         up an attempt. An unknown user account answers like a wrong code. Calls are limited per
         IP address, together with `POST /userAccount/{id}/emailVerificationCode`. Before
@@ -251,7 +272,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '410':
-          description: '`verificationCodeExpired`. Ask for a new code.'
+          description: |
+            `verificationCodeExpired`: ask for a new code. `verificationLocked`: the
+            registration's 20 wrong codes are used, and even the right code is refused; sign up
+            again with the same email address.
           content:
             application/json:
               schema:
@@ -276,7 +300,8 @@ paths:
       description: |
         Replaces the earlier code while the address isn't verified. Answers 204 whether or not
         the user account exists, so it doesn't reveal which do. Sends nothing while five wrong
-        codes within the hour lock verification. At most five new codes per user account an
+        codes within the hour lock verification, or once the registration's 20 wrong codes are
+        used. At most five new codes per user account an
         hour, and calls per IP address together with `POST /userAccount/{id}/emailVerification`.
       security: []
       parameters:
