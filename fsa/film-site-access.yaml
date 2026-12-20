@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.67.0
+  version: 0.68.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1458,12 +1458,17 @@ paths:
       operationId: patchAccessPoint
       summary: Change or move an access point (UC-FSA-8b), or end it (UC-FSA-8c)
       description: |
-        Changes the name and the kind. A property left out is kept.
+        Changes the name, the kind, the period (`validFor`) and the operating status. A property
+        left out is kept. `validFor` replaces the period; the first and last place in
+        `placeHistory` follow it, and a period that would leave out a place is 400.
 
-        **Move** (product owner, 2026-12-20): a new `place` moves the access point to another
-        place of the same organization, for example when an office moves. It keeps its id. The
-        caller must be a facility administrator of both places. Audited with the old and the new
-        place.
+        **Move** (product owner, 2026-12-19 and 2026-12-20): `place` moves the access point to
+        another place of the same organization, for example when an office moves, from
+        `place.validFor.startDateTime` until its end. Without a time, from now, or from its start
+        when it hasn't started. The place then ends, and later places are replaced, so a move can
+        be planned and planned again. The time is within `validFor`. It keeps its id. The caller
+        must be a facility administrator of the place now, the new place and every place whose
+        period the move ends or replaces. Audited with the old and the new place and the time.
 
         **End** (UC-FSA-8c): `{"status": "archived"}`, alone. The access point is kept for the
         activity log, isn't listed, can't be changed, and its name is free again. It can't be
@@ -4075,13 +4080,15 @@ components:
         A point of entry or exit at a place: the information object AccessPoint (22,
         fsa-backend ADR 0055). It belongs to one place and is stored with that place's
         organization. Not a TM Forum resource; it follows the conventions of GeographicSite.
-      required: [id, name, accessPointType, status, place, '@type']
+        It exists from `validFor.startDateTime` to `validFor.endDateTime`, and belongs to one
+        place at a time: `placeHistory` (fsa-backend ADR 0055, amended 2026-12-20).
+      required: [id, name, accessPointType, status, place, validFor, operatingStatus, placeHistory, '@type']
       properties:
         id:
           type: string
         name:
           type: string
-          description: Unique within the place among access points that aren't archived.
+          description: Unique within a place at the same time among access points that aren't archived.
           example: Main gate
         accessPointType:
           $ref: '#/components/schemas/AccessPointType'
@@ -4090,10 +4097,64 @@ components:
           enum: [active, archived]
           description: An archived access point is kept but can't be changed.
         place:
-          $ref: '#/components/schemas/GeographicSiteRef'
+          allOf:
+            - $ref: '#/components/schemas/GeographicSiteRef'
+          description: The place it belongs to now; before it starts its first, after it ends its last.
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        operatingStatus:
+          $ref: '#/components/schemas/AccessPointOperatingStatus'
+        placeHistory:
+          type: array
+          minItems: 1
+          description: |
+            Every place it belongs to, each with its period, by start. Together they cover
+            `validFor` without gaps or overlaps: the first starts with it, each ends where the
+            next starts, and the last ends with it.
+          items:
+            $ref: '#/components/schemas/AccessPointPlacePeriod'
         '@type':
           type: string
           enum: [AccessPoint]
+
+    AccessPointValidFor:
+      type: object
+      description: |
+        When the access point exists (product owner, 2026-12-18), a TM Forum TimePeriod. Either
+        may be in the past or the future. No `endDateTime`: no end.
+      required: [startDateTime]
+      properties:
+        startDateTime:
+          type: string
+          format: date-time
+        endDateTime:
+          type: string
+          format: date-time
+          description: After `startDateTime`.
+
+    AccessPointOperatingStatus:
+      type: string
+      enum: [pending, running, degraded, limited, failed, stopped, unknown]
+      description: |
+        Whether the access point works, a selection from TMF638 Service's `operatingStatus`
+        (version 5, product owner 2026-12-18): `pending` not in operation yet, `running` in
+        operation, `degraded` works less well, `limited` works with restrictions, `failed` out of
+        order, `stopped` closed on purpose, `unknown`. Doesn't change its period.
+
+    AccessPointPlacePeriod:
+      type: object
+      description: A place the access point belongs to, and when (product owner, 2026-12-19).
+      required: [id, validFor, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        '@referredType':
+          type: string
+          enum: [GeographicSite]
 
     AccessPointType:
       type: string
@@ -4127,12 +4188,21 @@ components:
           $ref: '#/components/schemas/AccessPointType'
         place:
           $ref: '#/components/schemas/AccessPointPlaceRef'
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointValidFor'
+          description: Left out, valid from now, with no end.
+        operatingStatus:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointOperatingStatus'
+          description: Left out, `running`.
 
     AccessPointUpdate:
       type: object
       description: |
-        A property left out is kept. A new `place` moves the access point. `status` `archived`,
-        alone, ends it.
+        A property left out is kept. `validFor` replaces the period; an `endDateTime` left out
+        removes the end. `place` moves the access point, from `place.validFor.startDateTime`.
+        `status` `archived`, alone, ends it.
       properties:
         name:
           type: string
@@ -4141,7 +4211,11 @@ components:
         accessPointType:
           $ref: '#/components/schemas/AccessPointType'
         place:
-          $ref: '#/components/schemas/AccessPointPlaceRef'
+          $ref: '#/components/schemas/AccessPointMove'
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        operatingStatus:
+          $ref: '#/components/schemas/AccessPointOperatingStatus'
         status:
           type: string
           enum: [archived]
@@ -4153,6 +4227,21 @@ components:
       properties:
         id:
           type: string
+
+    AccessPointMove:
+      type: object
+      description: The place the access point moves to, and from when; the end is its own or its next move's.
+      required: [id]
+      properties:
+        id:
+          type: string
+        validFor:
+          type: object
+          description: Only `startDateTime`, within the access point's `validFor`; `endDateTime` is 400.
+          properties:
+            startDateTime:
+              type: string
+              format: date-time
 
     GeographicSiteCreate:
       type: object
