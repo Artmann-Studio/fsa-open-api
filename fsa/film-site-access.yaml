@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.68.0
+  version: 0.69.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1574,7 +1574,10 @@ paths:
         left out; the access request gets the activity's name. `deliveryTimeSlot` is set by the
         server, from the start of the activity's period, or now when it has started, to its end (or of today when it has none); a
         given one is 400. `place` names some of the activity's places and locations; left out,
-        all of them. The state is `pending`; it can't be given. Audited.
+        all of them. From 0.69.0 `accessPoint` names the access points it gives access to
+        (fsa-backend ADR 0056): active ones at its places, valid during part of its period;
+        left out, all of them, stored when the request is added. An activity names none (400).
+        The state is `pending`; it can't be given. Audited.
       requestBody:
         required: true
         content:
@@ -1609,7 +1612,9 @@ paths:
             the owner doesn't have, or, for an access request, not one of the activity's places
             and locations. `unknownVisitor`: no individual
             with a user account has that id. `unknownApprover`: an approver who can't be named
-            (see `WorkCreate`).
+            (see `WorkCreate`). `unknownAccessPoint` (0.69.0): an access point that isn't an
+            active access point at one of the access request's places during its period, the
+            same for one that doesn't exist.
           content:
             application/json:
               schema:
@@ -4665,6 +4670,23 @@ components:
           type: string
           enum: [GeographicSite, GeographicAddress]
 
+    AccessPointRef:
+      type: object
+      description: |
+        An access point an access request gives access to (semantic relation 18, 0.69.0,
+        fsa-backend ADR 0056). An `EntityRef` to `/accessPoint`: AccessPoint has no TM Forum
+        resource, and isn't a place (`docs/activity-assignment.md`).
+      required: [id, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: Answered, ignored in a request.
+        '@referredType':
+          type: string
+          enum: [AccessPoint]
+
     Work:
       type: object
       description: |
@@ -4706,6 +4728,14 @@ components:
           description: The places, with their names. Empty when none is named.
           items:
             $ref: '#/components/schemas/RelatedPlaceRef'
+        accessPoint:
+          type: array
+          description: |
+            For an access request, the access points it gives access to, with their names
+            (0.69.0, ADR 0056), ended ones included; empty when none. Left out for an activity.
+            An access request added before 0.69.0 names none.
+          items:
+            $ref: '#/components/schemas/AccessPointRef'
         '@type':
           type: string
           enum: [ActivityAssignment]
@@ -4775,6 +4805,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RelatedPlaceRef'
+        accessPoint:
+          type: array
+          description: |
+            For an access request only (0.69.0, ADR 0056): some of the active access points at
+            its places; left out, all of them. On an activity 400.
+          items:
+            $ref: '#/components/schemas/AccessPointRef'
         '@type':
           type: string
           enum: [ActivityAssignment]
@@ -4786,7 +4823,9 @@ components:
       type: object
       description: |
         For an activity: name, description, period, places and approvers. For an access
-        request: only `state` (ADR 0039).
+        request: only `state` (ADR 0039). An access request's access points can't be changed;
+        when the activity drops a place, its access requests drop the access points there
+        (0.69.0, ADR 0056).
       minProperties: 1
       properties:
         relatedParty:

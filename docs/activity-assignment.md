@@ -100,6 +100,6 @@ Presence (24) is *whether an individual or a resource is at a geographical locat
 1. **Information object 23 has no TM Forum reference.** ActivityAssignment has `Standard: Falskt` and an empty `Standard reference`, while Activity (90) and ActivityAssignmentSpecification (91) refer to TMF713. Should row 23 say TMF713 (Work)?
 2. **Relations to Individual and Product are missing.** `semantic-relations.csv` has ActivityAssignment to Place (15), AccessPoint (18), Resource (19) and ActivityAssignment (20), but not to Individual or Product.
 3. **Equipment has no Film Site Access row.** Business term *equipment* (93) maps to Product, but its Boundary is empty and its capability is *Film and TV production*.
-4. **Access point.** AccessPoint (22) has no TM Forum reference and no data entity, so `accessPoint[]` refers to a resource of the FSA API that isn't defined yet.
+4. **Access point.** AccessPoint (22) has no TM Forum reference and no data entity. `accessPoint[]` refers to `/accessPoint` of the FSA API (0.67.0, fsa-backend ADR 0055), and an access request has it from 0.69.0 (fsa-backend ADR 0056); an activity doesn't.
 5. **No data entity.** `data-entities.csv` has no entity for ActivityAssignment, so the fields above can't be checked against `data-elements.csv` yet.
 6. **FSA definition overlaps.** `fsa/film-site-access.yaml` defines `GET /activityAssignmentSpecification` with its own schema (`resourceSpecification[]`, `productSpecification[]`). If the mapping is accepted, it becomes `GET /workSpecification` with `@type: ActivityAssignmentSpecification`.
