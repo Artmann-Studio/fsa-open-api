@@ -1574,9 +1574,10 @@ paths:
         left out; the access request gets the activity's name. `deliveryTimeSlot` is set by the
         server, from the start of the activity's period, or now when it has started, to its end (or of today when it has none); a
         given one is 400. `place` names some of the activity's places and locations; left out,
-        all of them. From 0.69.0 `accessPoint` names the access points it gives access to
-        (fsa-backend ADR 0056): active ones at its places, valid during part of its period;
-        left out, all of them, stored when the request is added. An activity names none (400).
+        all of them. From 0.69.0 `accessPoint` may name the access points it gives access to
+        (fsa-backend ADR 0056): optional, and left out the request names none and gives access
+        to its places. Each one must be valid for the request: not ended, valid during part of
+        its period and at one of its places when it starts. An activity names none (400).
         The state is `pending`; it can't be given. Audited.
       requestBody:
         required: true
@@ -1669,7 +1670,9 @@ paths:
         organization does all three, also when the activity names other approvers (ADR 0050).
         Never the visitor of the request.
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
-        an unknown id answer the same 403. Audited.
+        an unknown id answer the same 403. From 0.69.0 approving checks again that each access
+        point the request names is still valid for the rest of its period (fsa-backend ADR
+        0056); otherwise 409 `accessPointNotValid` and the request stays pending. Audited.
       requestBody:
         required: true
         content:
@@ -1693,7 +1696,9 @@ paths:
           description: |
             `activityExists`: the organization already has an activity with that name.
             `invalidStateChange`: the access request can't go from its state to the one given,
-            for example because someone else decided it first.
+            for example because someone else decided it first. `accessPointNotValid` (0.69.0): an
+            access point the request names has been ended, has moved from its places or is no
+            longer valid during its period, so access can't be granted; decline it instead.
           content:
             application/json:
               schema:
@@ -4808,8 +4813,8 @@ components:
         accessPoint:
           type: array
           description: |
-            For an access request only (0.69.0, ADR 0056): some of the active access points at
-            its places; left out, all of them. On an activity 400.
+            For an access request only (0.69.0, ADR 0056), optional: access points valid for the
+            request at its places; left out, none. On an activity 400.
           items:
             $ref: '#/components/schemas/AccessPointRef'
         '@type':
