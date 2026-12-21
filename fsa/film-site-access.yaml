@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.70.0
+  version: 0.71.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1366,27 +1366,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /geographicSite/{id}/access:
-    parameters:
-      - $ref: '#/components/parameters/Id'
-    get:
-      tags: [Activity]
-      operationId: checkAccessToPlace
-      summary: Check access to a place now (UC-FSA-26a)
-      description: |
-        What scanning a place's QR code asks (0.70.0, fsa-backend ADR 0057). The QR code holds
-        `fsa:place:<id>`. ALLOW or DENY for the signed-in person now, from their own approved
-        access requests whose period covers now; a check isn't stored and isn't presence. An
-        unknown or malformed id answers DENY `noApprovedAccess`, like no access.
-      responses:
-        '200':
-          description: The decision.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccessCheck'
-        '401':
-          $ref: '#/components/responses/NotAuthenticated'
   /accessPoint:
     get:
       tags: [Location]
@@ -1567,7 +1546,17 @@ paths:
         requests (ADR 0043), and the access requests the caller is named approver of (ADR 0040).
         The host is the individual who created the activity. Someone who sees none gets an
         empty list.
+
+        `place.id` (0.71.0, fsa-backend ADR 0057) keeps those whose places include the place:
+        what scanning a place's QR code (`fsa:place:<id>`, UC-FSA-26a) shows. A place's QR code
+        gives no access. Sub-places aren't included; an unknown place gives an empty list.
       parameters:
+        - name: place.id
+          in: query
+          required: false
+          description: Only work at this place (0.71.0).
+          schema:
+            type: string
         - name: workType
           in: query
           required: false
@@ -1583,6 +1572,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Work'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
     post:
@@ -4591,7 +4582,8 @@ components:
     AccessCheck:
       type: object
       description: |
-        The answer to a scan (0.70.0, fsa-backend ADR 0057). On ALLOW the approved access request
+        The answer to a scan of an access point's QR code (0.70.0, fsa-backend ADR 0057; from
+        0.71.0 only an access point's). On ALLOW the approved access request
         that gives access and its period; on DENY only the reason.
       required: [decision]
       properties:
