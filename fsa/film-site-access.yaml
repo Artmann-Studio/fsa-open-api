@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.69.0
+  version: 0.70.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1366,6 +1366,27 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /geographicSite/{id}/access:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Activity]
+      operationId: checkAccessToPlace
+      summary: Check access to a place now (UC-FSA-26a)
+      description: |
+        What scanning a place's QR code asks (0.70.0, fsa-backend ADR 0057). The QR code holds
+        `fsa:place:<id>`. ALLOW or DENY for the signed-in person now, from their own approved
+        access requests whose period covers now; a check isn't stored and isn't presence. An
+        unknown or malformed id answers DENY `noApprovedAccess`, like no access.
+      responses:
+        '200':
+          description: The decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCheck'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
   /accessPoint:
     get:
       tags: [Location]
@@ -1511,6 +1532,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /accessPoint/{id}/access:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Activity]
+      operationId: checkAccessThroughAccessPoint
+      summary: Check access through an access point now (UC-FSA-26b)
+      description: |
+        What scanning an access point's QR code asks (0.70.0, fsa-backend ADR 0057). The QR code holds
+        `fsa:access-point:<id>`. ALLOW or DENY for the signed-in person now, from their own approved
+        access requests whose period covers now; a check isn't stored and isn't presence. An
+        access point gives access when an approved request names it, or names no access points and
+        has its place; and it must be valid for the request now (ADR 0056). An unknown or malformed id answers DENY `noApprovedAccess`, like no access.
+      responses:
+        '200':
+          description: The decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCheck'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
   /work:
     get:
       tags: [Activity]
@@ -4544,6 +4587,28 @@ components:
         `pending` when added; the host approves or declines it (UC-FSA-5b) and revokes an
         approved one (UC-FSA-16, ADR 0039).
       enum: [pending, acknowledged, rejected, cancelled]
+
+    AccessCheck:
+      type: object
+      description: |
+        The answer to a scan (0.70.0, fsa-backend ADR 0057). On ALLOW the approved access request
+        that gives access and its period; on DENY only the reason.
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+        denialReason:
+          type: string
+          description: |
+            On DENY. `noApprovedAccess`: no approved access request of the caller's gives access
+            here now, also for an unknown id. `accessPointNotValid`: one would, but the access
+            point has been ended, has moved from its places or isn't valid now.
+          enum: [noApprovedAccess, accessPointNotValid]
+        accessRequest:
+          $ref: '#/components/schemas/WorkRef'
+        validFor:
+          $ref: '#/components/schemas/TimePeriod'
 
     Presence:
       type: object
