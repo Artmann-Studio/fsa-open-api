@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.71.0
+  version: 0.71.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1661,8 +1661,13 @@ paths:
     get:
       tags: [Activity]
       operationId: retrieveWork
-      summary: Read one activity or access request (UC-FSA-3, TMF713)
-      description: The same visibility as the list. Any other id answers 403.
+      summary: Read one activity or access request (UC-FSA-3, UC-FSA-20, TMF713)
+      description: |
+        The same visibility as the list. Any other id answers 403.
+
+        Also what scanning an access pass asks (0.71.1, fsa-backend ADR 0058): its QR code holds
+        `fsa:access-pass:<id>`, the access request's id. The host and the approvers see the
+        visitor, the activity, its places, the period and the state.
       responses:
         '200':
           description: The activity or access request.
