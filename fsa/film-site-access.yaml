@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.67.0
+  version: 0.67.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1649,7 +1649,8 @@ paths:
         Its pending and approved access requests follow it (ADR 0047): a start or end that was
         the activity's becomes the new one, any other moves by as much as the start, cut to the
         new period. An approval whose start moves to a time still ahead becomes `pending` again.
-        A request with none of its places left is `cancelled` (revoked). A new name is shown on
+        A request with none of its places left is `cancelled` (revoked), and so is the request of
+        a visitor taken off the activity. A new name is shown on
         them without an email; every other change emails the visitor.
 
         **An access request** changes only its `state` (ADR 0039), given alone:
