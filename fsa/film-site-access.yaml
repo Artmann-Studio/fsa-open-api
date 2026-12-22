@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.71.1
+  version: 0.72.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -3496,6 +3496,14 @@ components:
           type: string
           pattern: '^[A-Z]{2}$'
           description: ISO 3166-1 alpha-2. Only in the person's own profile, as `dateOfBirth`.
+        hasActiveUserAccount:
+          type: boolean
+          description: |
+            Whether the individual can sign in to Film Site Access: they have a user account that
+            isn't ended and whose email address is verified. Someone added as a contact or as
+            personnel has none until they sign up. Only someone who can sign in can be named as
+            approver (ADR 0040, amended). Only from `GET /individual` and `GET /individual/{id}`
+            (0.72.0).
         '@type':
           type: string
           enum: [Individual]
@@ -4827,9 +4835,10 @@ components:
         the host (ADR 0039).
 
         The organizations that may be named are the owner, an organization that belongs to it
-        and one that manages one of the activity's places. A named individual has a user account
-        and belongs to one of them; a role is one available in the organization. Otherwise 422
-        `unknownApprover`. Named approvers approve and decline instead of the host; the host and
+        and one that manages one of the activity's places. A named individual can sign in
+        (`Individual.hasActiveUserAccount`, 0.72.0) and belongs to one of them; a role is one
+        available in the organization. Otherwise 422 `unknownApprover`. Someone the activity
+        already names may stay named after their user account ended. Named approvers approve and decline instead of the host; the host and
         the approvers revoke; nobody decides on their own request. An approver outside the owner
         organization sees the activity's access requests, not the activity.
 
