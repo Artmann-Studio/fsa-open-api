@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.67.1
+  version: 0.71.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1458,12 +1458,17 @@ paths:
       operationId: patchAccessPoint
       summary: Change or move an access point (UC-FSA-8b), or end it (UC-FSA-8c)
       description: |
-        Changes the name and the kind. A property left out is kept.
+        Changes the name, the kind, the period (`validFor`) and the operating status. A property
+        left out is kept. `validFor` replaces the period; the first and last place in
+        `placeHistory` follow it, and a period that would leave out a place is 400.
 
-        **Move** (product owner, 2026-12-20): a new `place` moves the access point to another
-        place of the same organization, for example when an office moves. It keeps its id. The
-        caller must be a facility administrator of both places. Audited with the old and the new
-        place.
+        **Move** (product owner, 2026-12-19 and 2026-12-20): `place` moves the access point to
+        another place of the same organization, for example when an office moves, from
+        `place.validFor.startDateTime` until its end. Without a time, from now, or from its start
+        when it hasn't started. The place then ends, and later places are replaced, so a move can
+        be planned and planned again. The time is within `validFor`. It keeps its id. The caller
+        must be a facility administrator of the place now, the new place and every place whose
+        period the move ends or replaces. Audited with the old and the new place and the time.
 
         **End** (UC-FSA-8c): `{"status": "archived"}`, alone. The access point is kept for the
         activity log, isn't listed, can't be changed, and its name is free again. It can't be
@@ -1506,6 +1511,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /accessPoint/{id}/access:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Activity]
+      operationId: checkAccessThroughAccessPoint
+      summary: Check access through an access point now (UC-FSA-26b)
+      description: |
+        What scanning an access point's QR code asks (0.70.0, fsa-backend ADR 0057). The QR code holds
+        `fsa:access-point:<id>`. ALLOW or DENY for the signed-in person now, from their own approved
+        access requests whose period covers now; a check isn't stored and isn't presence. An
+        access point gives access when an approved request names it, or names no access points and
+        has its place; and it must be valid for the request now (ADR 0056). An unknown or malformed id answers DENY `noApprovedAccess`, like no access.
+      responses:
+        '200':
+          description: The decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCheck'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
   /work:
     get:
       tags: [Activity]
@@ -1519,7 +1546,17 @@ paths:
         requests (ADR 0043), and the access requests the caller is named approver of (ADR 0040).
         The host is the individual who created the activity. Someone who sees none gets an
         empty list.
+
+        `place.id` (0.71.0, fsa-backend ADR 0057) keeps those whose places include the place:
+        what scanning a place's QR code (`fsa:place:<id>`, UC-FSA-26a) shows. A place's QR code
+        gives no access. Sub-places aren't included; an unknown place gives an empty list.
       parameters:
+        - name: place.id
+          in: query
+          required: false
+          description: Only work at this place (0.71.0).
+          schema:
+            type: string
         - name: workType
           in: query
           required: false
@@ -1535,6 +1572,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Work'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
     post:
@@ -1569,7 +1608,11 @@ paths:
         left out; the access request gets the activity's name. `deliveryTimeSlot` is set by the
         server, from the start of the activity's period, or now when it has started, to its end (or of today when it has none); a
         given one is 400. `place` names some of the activity's places and locations; left out,
-        all of them. The state is `pending`; it can't be given. Audited.
+        all of them. From 0.69.0 `accessPoint` may name the access points it gives access to
+        (fsa-backend ADR 0056): optional, and left out the request names none and gives access
+        to its places. Each one must be valid for the request: not ended, valid during part of
+        its period and at one of its places when it starts. An activity names none (400).
+        The state is `pending`; it can't be given. Audited.
       requestBody:
         required: true
         content:
@@ -1604,7 +1647,9 @@ paths:
             the owner doesn't have, or, for an access request, not one of the activity's places
             and locations. `unknownVisitor`: no individual
             with a user account has that id. `unknownApprover`: an approver who can't be named
-            (see `WorkCreate`).
+            (see `WorkCreate`). `unknownAccessPoint` (0.69.0): an access point that isn't an
+            active access point at one of the access request's places during its period, the
+            same for one that doesn't exist.
           content:
             application/json:
               schema:
@@ -1616,8 +1661,13 @@ paths:
     get:
       tags: [Activity]
       operationId: retrieveWork
-      summary: Read one activity or access request (UC-FSA-3, TMF713)
-      description: The same visibility as the list. Any other id answers 403.
+      summary: Read one activity or access request (UC-FSA-3, UC-FSA-20, TMF713)
+      description: |
+        The same visibility as the list. Any other id answers 403.
+
+        Also what scanning an access pass asks (0.71.1, fsa-backend ADR 0058): its QR code holds
+        `fsa:access-pass:<id>`, the access request's id. The host and the approvers see the
+        visitor, the activity, its places, the period and the state.
       responses:
         '200':
           description: The activity or access request.
@@ -1660,7 +1710,9 @@ paths:
         organization does all three, also when the activity names other approvers (ADR 0050).
         Never the visitor of the request.
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
-        an unknown id answer the same 403. Audited.
+        an unknown id answer the same 403. From 0.69.0 approving checks again that each access
+        point the request names is still valid for the rest of its period (fsa-backend ADR
+        0056); otherwise 409 `accessPointNotValid` and the request stays pending. Audited.
       requestBody:
         required: true
         content:
@@ -1684,7 +1736,9 @@ paths:
           description: |
             `activityExists`: the organization already has an activity with that name.
             `invalidStateChange`: the access request can't go from its state to the one given,
-            for example because someone else decided it first.
+            for example because someone else decided it first. `accessPointNotValid` (0.69.0): an
+            access point the request names has been ended, has moved from its places or is no
+            longer valid during its period, so access can't be granted; decline it instead.
           content:
             application/json:
               schema:
@@ -4076,13 +4130,15 @@ components:
         A point of entry or exit at a place: the information object AccessPoint (22,
         fsa-backend ADR 0055). It belongs to one place and is stored with that place's
         organization. Not a TM Forum resource; it follows the conventions of GeographicSite.
-      required: [id, name, accessPointType, status, place, '@type']
+        It exists from `validFor.startDateTime` to `validFor.endDateTime`, and belongs to one
+        place at a time: `placeHistory` (fsa-backend ADR 0055, amended 2026-12-20).
+      required: [id, name, accessPointType, status, place, validFor, operatingStatus, placeHistory, '@type']
       properties:
         id:
           type: string
         name:
           type: string
-          description: Unique within the place among access points that aren't archived.
+          description: Unique within a place at the same time among access points that aren't archived.
           example: Main gate
         accessPointType:
           $ref: '#/components/schemas/AccessPointType'
@@ -4091,10 +4147,64 @@ components:
           enum: [active, archived]
           description: An archived access point is kept but can't be changed.
         place:
-          $ref: '#/components/schemas/GeographicSiteRef'
+          allOf:
+            - $ref: '#/components/schemas/GeographicSiteRef'
+          description: The place it belongs to now; before it starts its first, after it ends its last.
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        operatingStatus:
+          $ref: '#/components/schemas/AccessPointOperatingStatus'
+        placeHistory:
+          type: array
+          minItems: 1
+          description: |
+            Every place it belongs to, each with its period, by start. Together they cover
+            `validFor` without gaps or overlaps: the first starts with it, each ends where the
+            next starts, and the last ends with it.
+          items:
+            $ref: '#/components/schemas/AccessPointPlacePeriod'
         '@type':
           type: string
           enum: [AccessPoint]
+
+    AccessPointValidFor:
+      type: object
+      description: |
+        When the access point exists (product owner, 2026-12-18), a TM Forum TimePeriod. Either
+        may be in the past or the future. No `endDateTime`: no end.
+      required: [startDateTime]
+      properties:
+        startDateTime:
+          type: string
+          format: date-time
+        endDateTime:
+          type: string
+          format: date-time
+          description: After `startDateTime`.
+
+    AccessPointOperatingStatus:
+      type: string
+      enum: [pending, running, degraded, limited, failed, stopped, unknown]
+      description: |
+        Whether the access point works, a selection from TMF638 Service's `operatingStatus`
+        (version 5, product owner 2026-12-18): `pending` not in operation yet, `running` in
+        operation, `degraded` works less well, `limited` works with restrictions, `failed` out of
+        order, `stopped` closed on purpose, `unknown`. Doesn't change its period.
+
+    AccessPointPlacePeriod:
+      type: object
+      description: A place the access point belongs to, and when (product owner, 2026-12-19).
+      required: [id, validFor, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        '@referredType':
+          type: string
+          enum: [GeographicSite]
 
     AccessPointType:
       type: string
@@ -4128,12 +4238,21 @@ components:
           $ref: '#/components/schemas/AccessPointType'
         place:
           $ref: '#/components/schemas/AccessPointPlaceRef'
+        validFor:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointValidFor'
+          description: Left out, valid from now, with no end.
+        operatingStatus:
+          allOf:
+            - $ref: '#/components/schemas/AccessPointOperatingStatus'
+          description: Left out, `running`.
 
     AccessPointUpdate:
       type: object
       description: |
-        A property left out is kept. A new `place` moves the access point. `status` `archived`,
-        alone, ends it.
+        A property left out is kept. `validFor` replaces the period; an `endDateTime` left out
+        removes the end. `place` moves the access point, from `place.validFor.startDateTime`.
+        `status` `archived`, alone, ends it.
       properties:
         name:
           type: string
@@ -4142,7 +4261,11 @@ components:
         accessPointType:
           $ref: '#/components/schemas/AccessPointType'
         place:
-          $ref: '#/components/schemas/AccessPointPlaceRef'
+          $ref: '#/components/schemas/AccessPointMove'
+        validFor:
+          $ref: '#/components/schemas/AccessPointValidFor'
+        operatingStatus:
+          $ref: '#/components/schemas/AccessPointOperatingStatus'
         status:
           type: string
           enum: [archived]
@@ -4154,6 +4277,21 @@ components:
       properties:
         id:
           type: string
+
+    AccessPointMove:
+      type: object
+      description: The place the access point moves to, and from when; the end is its own or its next move's.
+      required: [id]
+      properties:
+        id:
+          type: string
+        validFor:
+          type: object
+          description: Only `startDateTime`, within the access point's `validFor`; `endDateTime` is 400.
+          properties:
+            startDateTime:
+              type: string
+              format: date-time
 
     GeographicSiteCreate:
       type: object
@@ -4447,6 +4585,29 @@ components:
         approved one (UC-FSA-16, ADR 0039).
       enum: [pending, acknowledged, rejected, cancelled]
 
+    AccessCheck:
+      type: object
+      description: |
+        The answer to a scan of an access point's QR code (0.70.0, fsa-backend ADR 0057; from
+        0.71.0 only an access point's). On ALLOW the approved access request
+        that gives access and its period; on DENY only the reason.
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+        denialReason:
+          type: string
+          description: |
+            On DENY. `noApprovedAccess`: no approved access request of the caller's gives access
+            here now, also for an unknown id. `accessPointNotValid`: one would, but the access
+            point has been ended, has moved from its places or isn't valid now.
+          enum: [noApprovedAccess, accessPointNotValid]
+        accessRequest:
+          $ref: '#/components/schemas/WorkRef'
+        validFor:
+          $ref: '#/components/schemas/TimePeriod'
+
     Presence:
       type: object
       description: |
@@ -4577,6 +4738,23 @@ components:
           type: string
           enum: [GeographicSite, GeographicAddress]
 
+    AccessPointRef:
+      type: object
+      description: |
+        An access point an access request gives access to (semantic relation 18, 0.69.0,
+        fsa-backend ADR 0056). An `EntityRef` to `/accessPoint`: AccessPoint has no TM Forum
+        resource, and isn't a place (`docs/activity-assignment.md`).
+      required: [id, '@referredType']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: Answered, ignored in a request.
+        '@referredType':
+          type: string
+          enum: [AccessPoint]
+
     Work:
       type: object
       description: |
@@ -4618,6 +4796,14 @@ components:
           description: The places, with their names. Empty when none is named.
           items:
             $ref: '#/components/schemas/RelatedPlaceRef'
+        accessPoint:
+          type: array
+          description: |
+            For an access request, the access points it gives access to, with their names
+            (0.69.0, ADR 0056), ended ones included; empty when none. Left out for an activity.
+            An access request added before 0.69.0 names none.
+          items:
+            $ref: '#/components/schemas/AccessPointRef'
         '@type':
           type: string
           enum: [ActivityAssignment]
@@ -4687,6 +4873,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RelatedPlaceRef'
+        accessPoint:
+          type: array
+          description: |
+            For an access request only (0.69.0, ADR 0056), optional: access points valid for the
+            request at its places; left out, none. On an activity 400.
+          items:
+            $ref: '#/components/schemas/AccessPointRef'
         '@type':
           type: string
           enum: [ActivityAssignment]
@@ -4698,7 +4891,9 @@ components:
       type: object
       description: |
         For an activity: name, description, period, places and approvers. For an access
-        request: only `state` (ADR 0039).
+        request: only `state` (ADR 0039). An access request's access points can't be changed;
+        when the activity drops a place, its access requests drop the access points there
+        (0.69.0, ADR 0056).
       minProperties: 1
       properties:
         relatedParty:
