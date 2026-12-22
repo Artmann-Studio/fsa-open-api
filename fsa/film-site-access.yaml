@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.72.0
+  version: 0.73.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -2883,6 +2883,12 @@ paths:
         administrator of the organization, the approvers, and the visitor their own), with the
         visitor's presence. Listed when the access is valid
         today, while the visitor is on site, and when they left today (ADR 0046).
+
+        From 0.73.0 (fsa-backend ADR 0060) also the visitors invited to the activities the caller
+        hosts, approves or manages, who have no access request: an entry with `activity` instead
+        of `accessRequest`, whose `id` is the activity's id and the visitor's id joined by `:`.
+        Such a visitor is *not arrived* until the activity's QR code is allowed by a scan,
+        *present* from then, and *left* when the activity's period ends.
       responses:
         '200':
           description: The access and presence the caller sees, possibly none.
@@ -2905,6 +2911,13 @@ paths:
         registers arrival again. The position is never stored or logged. A
         position more than 2 minutes old or less accurate than 100 m decides nothing. Answers
         with the caller's own presence.
+
+        **After scanning an access pass** (0.73.0, fsa-backend ADR 0060): with `accessRequest`
+        instead of `devicePosition`, the host or an approver registers that the visitor of the
+        approved access request has arrived, while its period covers now. Answers with that one
+        presence. The visitor themself, anyone else, an unknown id and a request that isn't
+        approved get 403 `activityAccessDenied`; outside the period 422 `accessNotValidNow`.
+        An access point's ALLOW and the activity's QR code register arrival themselves.
       requestBody:
         required: true
         content:
@@ -2928,6 +2941,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: '`accessNotValidNow`: the scanned access request''s period doesn''t cover now.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individualImport:
     post:
@@ -4692,8 +4713,9 @@ components:
       description: |
         Information object Presence (24): whether the visitor of an approved access request is at
         its places and locations. `id` is the access request's. Only times are kept, never a
-        position (ADR 0046).
-      required: [id, state, accessRequest, visitor, place, '@type']
+        position (ADR 0046). From 0.73.0 also a visitor invited to an activity, with `activity`
+        instead of `accessRequest` (ADR 0060).
+      required: [id, state, visitor, place, '@type']
       properties:
         id:
           type: string
@@ -4708,6 +4730,8 @@ components:
         validFor:
           $ref: '#/components/schemas/TimePeriod'
         accessRequest:
+          $ref: '#/components/schemas/WorkRef'
+        activity:
           $ref: '#/components/schemas/WorkRef'
         visitor:
           type: object
@@ -4730,7 +4754,9 @@ components:
         lastSeenAt:
           type: string
           format: date-time
-          description: When the phone last reported a position inside the area. Left out when the phone hasn't seen the visitor.
+          description: |
+            When the phone last reported a position inside the area, or a scan that allowed last
+            saw the visitor (0.73.0). Left out when neither has seen the visitor.
         leftAt:
           type: string
           format: date-time
@@ -4740,8 +4766,10 @@ components:
 
     RegisterPresenceRequest:
       type: object
-      required: [devicePosition]
+      description: Either `devicePosition`, from the visitor's phone, or `accessRequest`, after the host or an approver scanned its access pass (0.73.0).
       properties:
+        accessRequest:
+          $ref: '#/components/schemas/WorkRef'
         devicePosition:
           type: object
           description: The device's position from location services, WGS 84 degrees.
