@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.72.0
+  version: 0.75.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1533,6 +1533,43 @@ paths:
                 $ref: '#/components/schemas/AccessCheck'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
+  /activityInvitationVerification:
+    post:
+      tags: [Activity]
+      operationId: createActivityInvitationVerification
+      summary: Scan the QR code in a visitor's invitation (UC-FSA-28)
+      description: |
+        What scanning an activity's QR code asks (0.72.0, fsa-backend ADR 0059). A visitor without
+        a user account gets the code in the invitation email: `fsa:activity:` and a random token.
+        The token is sent in the body, never in a path; `fsa:activity:` may be left in. Only the
+        activity's host and the approvers it names may scan; anyone else, and an unknown code or a
+        visitor no longer named, get the same 403.
+
+        ALLOW while the activity names the visitor, isn't ended and now is within its period; an
+        activity without a period is allowed until it is ended. Otherwise DENY with the reason.
+        The code isn't used up: `lastAllowedDate` is when it was last allowed before this scan,
+        so that a shared code is noticed. The code is valid as a ticket on its own: no access
+        request is made and nobody approves. A scan is not presence. Audited without the token
+        or a name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivityInvitationVerification_Create'
+      responses:
+        '200':
+          description: The decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityInvitationVerification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /work:
     get:
       tags: [Activity]
@@ -1612,7 +1649,9 @@ paths:
         (fsa-backend ADR 0056): optional, and left out the request names none and gives access
         to its places. Each one must be valid for the request: not ended, valid during part of
         its period and at one of its places when it starts. An activity names none (400).
-        The state is `pending`; it can't be given. Audited.
+        The state is `pending`; it can't be given. From 0.74.0 (fsa-backend ADR 0061) the
+        request of the activity's host, when they are also one of its approvers, is approved at
+        once and answers with `acknowledged`. Audited.
       requestBody:
         required: true
         content:
@@ -1708,7 +1747,8 @@ paths:
         `cancelled` (revoked). The approvers the activity names decide, or the host when it
         names none; the host also revokes (ADR 0039, 0040). An activity administrator of the
         organization does all three, also when the activity names other approvers (ADR 0050).
-        Never the visitor of the request.
+        Never the visitor of the request, except, from 0.74.0, the activity's host when they are
+        also one of its approvers or it names none (fsa-backend ADR 0061).
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
         an unknown id answer the same 403. From 0.69.0 approving checks again that each access
         point the request names is still valid for the rest of its period (fsa-backend ADR
@@ -2846,6 +2886,12 @@ paths:
         administrator of the organization, the approvers, and the visitor their own), with the
         visitor's presence. Listed when the access is valid
         today, while the visitor is on site, and when they left today (ADR 0046).
+
+        From 0.73.0 (fsa-backend ADR 0060) also the visitors invited to the activities the caller
+        hosts, approves or manages, who have no access request: an entry with `activity` instead
+        of `accessRequest`, whose `id` is the activity's id and the visitor's id joined by `:`.
+        Such a visitor is *not arrived* until the activity's QR code is allowed by a scan,
+        *present* from then, and *left* when the activity's period ends.
       responses:
         '200':
           description: The access and presence the caller sees, possibly none.
@@ -2868,6 +2914,13 @@ paths:
         registers arrival again. The position is never stored or logged. A
         position more than 2 minutes old or less accurate than 100 m decides nothing. Answers
         with the caller's own presence.
+
+        **After scanning an access pass** (0.73.0, fsa-backend ADR 0060): with `accessRequest`
+        instead of `devicePosition`, the host or an approver registers that the visitor of the
+        approved access request has arrived, while its period covers now. Answers with that one
+        presence. The visitor themself, anyone else, an unknown id and a request that isn't
+        approved get 403 `activityAccessDenied`; outside the period 422 `accessNotValidNow`.
+        An access point's ALLOW and the activity's QR code register arrival themselves.
       requestBody:
         required: true
         content:
@@ -2891,6 +2944,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: '`accessNotValidNow`: the scanned access request''s period doesn''t cover now.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /individualImport:
     post:
@@ -3503,7 +3564,7 @@ components:
             isn't ended and whose email address is verified. Someone added as a contact or as
             personnel has none until they sign up. Only someone who can sign in can be named as
             approver (ADR 0040, amended). Only from `GET /individual` and `GET /individual/{id}`
-            (0.72.0).
+            (0.75.0).
         '@type':
           type: string
           enum: [Individual]
@@ -4616,13 +4677,56 @@ components:
         validFor:
           $ref: '#/components/schemas/TimePeriod'
 
+    ActivityInvitationVerification_Create:
+      type: object
+      description: The scanned code in a visitor's invitation (0.72.0, fsa-backend ADR 0059).
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: The QR code's content, `fsa:activity:<token>`, or the token alone. Never logged.
+
+    ActivityInvitationVerification:
+      type: object
+      description: |
+        The answer to a scan of the QR code in a visitor's invitation (0.72.0, fsa-backend ADR
+        0059). Both ALLOW and DENY name the visitor and the activity, for the host or approver who
+        scans; the person who scans checks that they are at one of its places.
+      required: [decision, visitor, activity, place]
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+        denialReason:
+          type: string
+          description: |
+            On DENY. `notYetValid`: the activity's period hasn't started. `expired`: it is over.
+            `activityEnded`: the activity has been ended.
+          enum: [notYetValid, expired, activityEnded]
+        visitor:
+          $ref: '#/components/schemas/PartyRef'
+        activity:
+          $ref: '#/components/schemas/WorkRef'
+        place:
+          type: array
+          description: The activity's places.
+          items:
+            $ref: '#/components/schemas/RelatedPlaceRef'
+        validFor:
+          $ref: '#/components/schemas/TimePeriod'
+        lastAllowedDate:
+          type: string
+          format: date-time
+          description: When the code was last allowed before this scan. Left out if never.
+
     Presence:
       type: object
       description: |
         Information object Presence (24): whether the visitor of an approved access request is at
         its places and locations. `id` is the access request's. Only times are kept, never a
-        position (ADR 0046).
-      required: [id, state, accessRequest, visitor, place, '@type']
+        position (ADR 0046). From 0.73.0 also a visitor invited to an activity, with `activity`
+        instead of `accessRequest` (ADR 0060).
+      required: [id, state, visitor, place, '@type']
       properties:
         id:
           type: string
@@ -4637,6 +4741,8 @@ components:
         validFor:
           $ref: '#/components/schemas/TimePeriod'
         accessRequest:
+          $ref: '#/components/schemas/WorkRef'
+        activity:
           $ref: '#/components/schemas/WorkRef'
         visitor:
           type: object
@@ -4659,7 +4765,9 @@ components:
         lastSeenAt:
           type: string
           format: date-time
-          description: When the phone last reported a position inside the area. Left out when the phone hasn't seen the visitor.
+          description: |
+            When the phone last reported a position inside the area, or a scan that allowed last
+            saw the visitor (0.73.0). Left out when neither has seen the visitor.
         leftAt:
           type: string
           format: date-time
@@ -4669,8 +4777,10 @@ components:
 
     RegisterPresenceRequest:
       type: object
-      required: [devicePosition]
+      description: Either `devicePosition`, from the visitor's phone, or `accessRequest`, after the host or an approver scanned its access pass (0.73.0).
       properties:
+        accessRequest:
+          $ref: '#/components/schemas/WorkRef'
         devicePosition:
           type: object
           description: The device's position from location services, WGS 84 degrees.
@@ -4836,11 +4946,12 @@ components:
 
         The organizations that may be named are the owner, an organization that belongs to it
         and one that manages one of the activity's places. A named individual can sign in
-        (`Individual.hasActiveUserAccount`, 0.72.0) and belongs to one of them; a role is one
+        (`Individual.hasActiveUserAccount`, 0.75.0) and belongs to one of them; a role is one
         available in the organization. Otherwise 422 `unknownApprover`. Someone the activity
-        already names may stay named after their user account ended. Named approvers approve and decline instead of the host; the host and
-        the approvers revoke; nobody decides on their own request. An approver outside the owner
-        organization sees the activity's access requests, not the activity.
+        already names may stay named after their user account ended. Named approvers approve and
+        decline instead of the host; the host and the approvers revoke; nobody decides on their
+        own request, except the host who is also an approver (0.74.0, ADR 0061). An approver
+        outside the owner organization sees the activity's access requests, not the activity.
 
         **A private activity** (0.41.0, ADR 0042): the owner is the caller's own `Individual`,
         which anyone signed in may add, for themself only; another individual is 403. It takes
