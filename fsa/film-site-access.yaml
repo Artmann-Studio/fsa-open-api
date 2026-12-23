@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.73.0
+  version: 0.74.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1649,7 +1649,9 @@ paths:
         (fsa-backend ADR 0056): optional, and left out the request names none and gives access
         to its places. Each one must be valid for the request: not ended, valid during part of
         its period and at one of its places when it starts. An activity names none (400).
-        The state is `pending`; it can't be given. Audited.
+        The state is `pending`; it can't be given. From 0.74.0 (fsa-backend ADR 0061) the
+        request of the activity's host, when they are also one of its approvers, is approved at
+        once and answers with `acknowledged`. Audited.
       requestBody:
         required: true
         content:
@@ -1745,7 +1747,8 @@ paths:
         `cancelled` (revoked). The approvers the activity names decide, or the host when it
         names none; the host also revokes (ADR 0039, 0040). An activity administrator of the
         organization does all three, also when the activity names other approvers (ADR 0050).
-        Never the visitor of the request.
+        Never the visitor of the request, except, from 0.74.0, the activity's host when they are
+        also one of its approvers or it names none (fsa-backend ADR 0061).
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
         an unknown id answer the same 403. From 0.69.0 approving checks again that each access
         point the request names is still valid for the rest of its period (fsa-backend ADR
@@ -4937,7 +4940,8 @@ components:
         and one that manages one of the activity's places. A named individual has a user account
         and belongs to one of them; a role is one available in the organization. Otherwise 422
         `unknownApprover`. Named approvers approve and decline instead of the host; the host and
-        the approvers revoke; nobody decides on their own request. An approver outside the owner
+        the approvers revoke; nobody decides on their own request, except the host who is also
+        an approver (0.74.0, ADR 0061). An approver outside the owner
         organization sees the activity's access requests, not the activity.
 
         **A private activity** (0.41.0, ADR 0042): the owner is the caller's own `Individual`,
