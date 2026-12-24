@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.76.0
+  version: 0.77.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -2896,6 +2896,18 @@ paths:
         of `accessRequest`, whose `id` is the activity's id and the visitor's id joined by `:`.
         Such a visitor is *not arrived* until the activity's QR code is allowed by a scan,
         *present* from then, and *left* when the activity's period ends.
+
+        From 0.77.0 (fsa-backend ADR 0063) `period=all` also lists earlier and later days.
+      parameters:
+        - name: period
+          in: query
+          required: false
+          description: |
+            `today`, the default, as above; `all` also earlier and later days (0.77.0).
+          schema:
+            type: string
+            enum: [today, all]
+            default: today
       responses:
         '200':
           description: The access and presence the caller sees, possibly none.
@@ -2905,6 +2917,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Presence'
+        '400':
+          description: '`invalidPresence`: an unknown `period` (0.77.0).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
     post:
