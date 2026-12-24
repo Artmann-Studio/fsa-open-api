@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.75.0
+  version: 0.76.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1737,7 +1737,8 @@ paths:
 
         Its pending and approved access requests follow it (ADR 0047): a start or end that was
         the activity's becomes the new one, any other moves by as much as the start, cut to the
-        new period. An approval whose start moves to a time still ahead becomes `pending` again.
+        new period. An approval whose start moves to a time still ahead becomes `pending` again,
+        and so, from 0.76.0, does one that had ended and gets a period that hasn't (ADR 0062).
         A request with none of its places left is `cancelled` (revoked), and so is the request of
         a visitor taken off the activity. A new name is shown on
         them without an email; every other change emails the visitor.
@@ -1752,7 +1753,9 @@ paths:
         Any other change is 409 `invalidStateChange`; other properties are 400. Anyone else and
         an unknown id answer the same 403. From 0.69.0 approving checks again that each access
         point the request names is still valid for the rest of its period (fsa-backend ADR
-        0056); otherwise 409 `accessPointNotValid` and the request stays pending. Audited.
+        0056); otherwise 409 `accessPointNotValid` and the request stays pending. From 0.76.0 a
+        request whose period has ended can't be approved: 409 `accessPeriodPassed` (fsa-backend
+        ADR 0062). It can still be declined. Audited.
       requestBody:
         required: true
         content:
@@ -1779,6 +1782,7 @@ paths:
             for example because someone else decided it first. `accessPointNotValid` (0.69.0): an
             access point the request names has been ended, has moved from its places or is no
             longer valid during its period, so access can't be granted; decline it instead.
+            `accessPeriodPassed` (0.76.0): the request's period has ended, so it can't be approved.
           content:
             application/json:
               schema:
