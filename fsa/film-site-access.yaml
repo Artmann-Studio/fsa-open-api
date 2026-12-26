@@ -924,7 +924,9 @@ paths:
         required. For someone who is only at the location the answer has no name, person, count or
         free-text description. With access there it has the location's name and `canEnd`, and for
         those who may end it also `initiatedBy`, `affectedIndividualCount` and the description
-        (0.78.0, ADR 0065). The position isn't stored or logged.
+        (0.78.0, ADR 0065). The position isn't stored or logged. From 0.79.0 access counts only when
+        the organization whose host declared the emergency gave it: at an address several
+        organizations share, the others' visitors see it only when they are there.
       security:
         - {}
         - bearerAuth: []
@@ -963,9 +965,9 @@ paths:
       description: |
         The person must be signed in, may grant access to the location, has access to it,
         and the device must be inside the location's area (BR-32.6). A location has at most
-        one active emergency. The person declaring is the signed-in user account. From 0.78.0
+        one active emergency, from 0.79.0 per organization at an address they share. The person declaring is the signed-in user account. From 0.78.0
         both rights come from the activities at the location (ADR 0065), and declaring answers the
-        pending emergency calls there.
+        organization's pending emergency calls there.
       requestBody:
         required: true
         content:
@@ -4228,7 +4230,7 @@ components:
           enum: [active, ended]
         affectedIndividualCount:
           type: integer
-          description: The individuals with access to the location. They are counted, not listed.
+          description: The individuals with access to the location from the organization whose host declared it. They are counted, not listed.
         endedBy:
           $ref: '#/components/schemas/UserAccountRef'
         endedAtUtc:
