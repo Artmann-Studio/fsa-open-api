@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.77.0
+  version: 0.78.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -56,6 +56,9 @@ info:
     address replaces an unverified registration, an individual's too, at most three times in 24
     hours (`429 tooManySignUps`) (fsa-backend ADR 0007 and 0022, amended 2026-12-20). From 0.67.0
     a place has access points, `/accessPoint` (UC-FSA-6, 8a, 8b, 8c, fsa-backend ADR 0055).
+    From 0.78.0 emergencies follow the activities at a location: `/emergencyLocation` says where the
+    caller can declare or call an emergency, `/emergencyCall` is UC-FSA-32b, and emergencies have the
+    names of the location and of who declared and ended them (fsa-backend ADR 0065).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -78,7 +81,7 @@ tags:
   - name: Authentication
     description: Login and logout (UC-FSA-1a, UC-FSA-29)
   - name: Emergency
-    description: Declaring and ending an emergency at a location (UC-FSA-32a, UC-FSA-32c)
+    description: Declaring, calling and ending an emergency at a location (UC-FSA-32a, UC-FSA-32b, UC-FSA-32c)
   - name: Location
     description: |
       Places and sub-places as TMF674 GeographicSite: add (UC-FSA-7a), change (UC-FSA-7b),
@@ -914,8 +917,10 @@ paths:
         An active emergency is shown to everyone at the location, signed in or not, and to a
         signed-in user with access to the location now or later, such as a planned activity,
         or who may grant access there (ADR 0009). Without sign-in, latitude and longitude are
-        required. The answer has no person or free-text description. The position isn't
-        stored or logged.
+        required. For someone who is only at the location the answer has no name, person, count or
+        free-text description. With access there it has the location's name and `canEnd`, and for
+        those who may end it also `initiatedBy`, `affectedIndividualCount` and the description
+        (0.78.0, ADR 0065). The position isn't stored or logged.
       security:
         - {}
         - bearerAuth: []
@@ -954,7 +959,9 @@ paths:
       description: |
         The person must be signed in, may grant access to the location, has access to it,
         and the device must be inside the location's area (BR-32.6). A location has at most
-        one active emergency. The person declaring is the signed-in user account.
+        one active emergency. The person declaring is the signed-in user account. From 0.78.0
+        both rights come from the activities at the location (ADR 0065), and declaring answers the
+        pending emergency calls there.
       requestBody:
         required: true
         content:
@@ -990,6 +997,9 @@ paths:
       tags: [Emergency]
       operationId: endEmergency
       summary: End an active emergency (UC-FSA-32c)
+      description: |
+        For a host of the location in the organization whose host declared it, now or when it was
+        declared, and for whoever declared it (0.78.0, ADR 0065). No device position is needed.
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -1018,6 +1028,123 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /emergencyLocation:
+    get:
+      tags: [Emergency]
+      operationId: listEmergencyLocations
+      summary: List where the caller can declare or call an emergency now
+      description: |
+        The places and locations the caller has valid access to now (0.78.0, fsa-backend ADR 0065).
+        It guides the app: declaring and calling are decided again when they are done.
+      responses:
+        '200':
+          description: By name, possibly none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmergencyLocation'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+
+  /emergencyCall:
+    get:
+      tags: [Emergency]
+      operationId: listEmergencyCalls
+      summary: List the emergency calls that concern the caller (UC-FSA-32b)
+      description: |
+        The pending calls the caller may decide, since they may grant access to the location, and the
+        caller's own calls of the last 24 hours with what was decided. Newest first.
+      responses:
+        '200':
+          description: The calls, possibly none.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmergencyCall'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+    post:
+      tags: [Emergency]
+      operationId: callEmergency
+      summary: Call an emergency at a location (UC-FSA-32b)
+      description: |
+        Anyone signed in with valid access to the location whose device is inside its area. The
+        location's hosts are alerted by email. A host then declares an emergency (`POST /emergency`)
+        or declines the call. The call doesn't declare an emergency, and nobody outside Film Site
+        Access, such as the emergency services, is contacted. 0.78.0, fsa-backend ADR 0065.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeclareEmergencyRequest'
+      responses:
+        '201':
+          description: Called.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyCall'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          description: '`emergencyCallDenied` or `emergencyCallNotAtLocation`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            `emergencyAlreadyActive`: an emergency is active there. `emergencyCallAlreadyPending`: the
+            caller called less than 5 minutes ago and no host has answered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /emergencyCall/{id}:
+    patch:
+      tags: [Emergency]
+      operationId: declineEmergencyCall
+      summary: Decide not to declare an emergency after a call (UC-FSA-32b)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyCallUpdate'
+      responses:
+        '200':
+          description: Declined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyCall'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          description: '`emergencyCallDecisionDenied`, also for an unknown call.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: '`emergencyCallAlreadyDecided`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /location/{id}/geofenceOverride:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -1025,7 +1152,9 @@ paths:
       tags: [Location]
       operationId: setGeofenceOverride
       summary: Set a host's manual area for a location
-      description: The manual area wins over the area worked out from the address. Only a host of the location may set it.
+      description: |
+        The manual area wins over the area worked out from the address. Only a host of the location may
+        set it, and it applies to that host's organization only (0.78.0, fsa-backend ADR 0065).
       requestBody:
         required: true
         content:
@@ -4039,14 +4168,19 @@ components:
 
     LocationRef:
       type: object
-      description: A location, which maps to a TMF674 GeographicSite.
+      description: |
+        A location: a place, TMF674 GeographicSite, or an organization's address, TMF673
+        GeographicAddress (0.78.0). A request needs only the id.
       required: [id]
       properties:
         id:
           type: string
+        name:
+          type: string
+          description: The place's name, or the address as street and city. Left out for those who only are at the location.
         '@referredType':
           type: string
-          enum: [GeographicSite]
+          enum: [GeographicSite, GeographicAddress]
 
     EmergencyReason:
       type: object
@@ -4100,7 +4234,9 @@ components:
 
     EmergencyAtPosition:
       type: object
-      description: An active emergency that concerns the caller (BR-32.7). No person, count of people or description.
+      description: |
+        An active emergency that concerns the caller (BR-32.7). For someone who is only at the location:
+        no name, person, count of people or description.
       required: [id, location, reason, initiatedAtUtc, status]
       properties:
         id:
@@ -4108,21 +4244,93 @@ components:
         location:
           $ref: '#/components/schemas/LocationRef'
         reason:
-          type: object
-          required: [category]
-          properties:
-            category:
-              type: string
-              enum: [fire, medical, security, other]
+          $ref: '#/components/schemas/EmergencyReason'
         initiatedAtUtc:
           type: string
           format: date-time
         status:
           type: string
           enum: [active]
+        canEnd:
+          type: boolean
+          description: Whether the caller may end it. Only with access to the location (0.78.0).
+        initiatedBy:
+          $ref: '#/components/schemas/UserAccountRef'
+        affectedIndividualCount:
+          type: integer
+          description: Only for those who may end it, like `initiatedBy` and the reason's description (0.78.0).
         '@type':
           type: string
           enum: [Emergency]
+
+    EmergencyLocation:
+      type: object
+      description: Where the caller has valid access now, so can call an emergency, or declare one when `canDeclare`.
+      required: [location, canDeclare, '@type']
+      properties:
+        location:
+          $ref: '#/components/schemas/LocationRef'
+        canDeclare:
+          type: boolean
+          description: The caller is a host of the location, and may also change its area.
+        geofence:
+          $ref: '#/components/schemas/Geofence'
+        affectedIndividualCount:
+          type: integer
+          description: How many an emergency would apply to now. Only when `canDeclare`.
+        '@type':
+          type: string
+          enum: [EmergencyLocation]
+
+    EmergencyCall:
+      type: object
+      description: Someone at a location calls an emergency, for a host to decide about (UC-FSA-32b).
+      required: [id, location, reason, calledAtUtc, status, canDecline, '@type']
+      properties:
+        id:
+          type: string
+        location:
+          $ref: '#/components/schemas/LocationRef'
+        reason:
+          $ref: '#/components/schemas/EmergencyReason'
+        calledAtUtc:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [pending, declared, declined]
+        canDecline:
+          type: boolean
+          description: Whether the caller of the API may decide about it now.
+        calledBy:
+          $ref: '#/components/schemas/UserAccountRef'
+        emergency:
+          type: object
+          description: The emergency declared after the call.
+          required: [id]
+          properties:
+            id:
+              type: string
+            '@referredType':
+              type: string
+              enum: [Emergency]
+        decidedAtUtc:
+          type: string
+          format: date-time
+        alertedIndividualCount:
+          type: integer
+          description: Only in the answer to POST. How many hosts were alerted by email; 0 when nobody could be.
+        '@type':
+          type: string
+          enum: [EmergencyCall]
+
+    EmergencyCallUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [declined]
 
     UserAccountRef:
       type: object
@@ -4130,6 +4338,9 @@ components:
       properties:
         id:
           type: string
+        name:
+          type: string
+          description: The person's full name (0.78.0), where the reader may see it.
         '@referredType':
           type: string
           enum: [UserAccount]
