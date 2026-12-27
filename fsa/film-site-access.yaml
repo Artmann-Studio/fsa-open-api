@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.79.0
+  version: 0.80.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -65,6 +65,9 @@ info:
     From 0.79.0 presence is confirmed by a host or an approver (fsa-backend ADR 0066): `Presence` has
     `status`, a visitor can be registered as left, and neither approved access, a phone's position nor
     an access point's QR code is presence.
+    From 0.80.0 an individual who is a contact, and an organization, can have several email
+    addresses, mobile numbers and postal addresses; an organization's are changed by its
+    Organization administrator (fsa-backend ADR 0068).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -1990,8 +1993,8 @@ paths:
       operationId: createIndividual
       summary: Add a new individual as a contact (UC-FSA-13a, ADR 0017)
       description: |
-        Creates the individual, with a name and optionally an email address, a mobile number
-        and a postal address, and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
+        Creates the individual, with a name and optionally email addresses, mobile numbers
+        and postal addresses, and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
         an organization the caller administers. Contacts are internal: the caller then reads the
         individual from `/individual`. The individual gets no user account. Every attempt is
         audited.
@@ -2060,8 +2063,8 @@ paths:
         the individual as a contact (`POST /individual`) may: the caller's own individual, or an
         organization the caller administers. And only while the individual has no user account
         and is in no other party's contact list. Anyone else, or an unknown id, answers 403.
-        `fullName` when given replaces the name. `contactMedium` when given replaces the email
-        address, mobile number and postal address; one that isn't given is removed. The postal
+        `fullName` when given replaces the name. `contactMedium` when given replaces all email
+        addresses, mobile numbers and postal addresses; one that isn't given is removed. A postal
         address follows the rules of `POST /individual`: a shared GeographicAddress, reused when
         an equal one exists (rule 190). A replaced or removed address is unlinked from the
         individual, not deleted. `dateOfBirth` or `countryOfResidence` answers 400.
@@ -2244,9 +2247,9 @@ paths:
     patch:
       tags: [Party]
       operationId: patchOrganization
-      summary: Rename an organization that belongs to another, or change a legal organization's contact person or sole owner
+      summary: Rename an organization that belongs to another, or change a legal organization's contact person, sole owner or contact media
       description: |
-        One of `name`, `relatedParty` and `soleOwner`, alone.
+        One of `name`, `relatedParty`, `soleOwner` and `contactMedium`, alone.
 
         `name`, only for an organization that belongs to another (0.33.0, ADR 0034). Only an hr
         administrator of the parent organization. The name is unique within the parent, case
@@ -2263,7 +2266,12 @@ paths:
         person who runs a business alone. Only the organization's contact person or a Customer
         administrator.
 
-        Every attempt is audited, the move as `moveContactPerson` and `soleOwner` as `setSoleOwner`.
+        `contactMedium` (0.80.0, ADR 0068 in fsa-backend), only for a legal organization: replaces all
+        its email addresses, mobile numbers and postal addresses. Only the organization's own
+        Organization administrator, once its customer is set up.
+
+        Every attempt is audited, the move as `moveContactPerson`, `soleOwner` as `setSoleOwner` and
+        `contactMedium` as `modifyOrganizationContactMedia`, without the values.
       requestBody:
         required: true
         content:
@@ -2278,7 +2286,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Organization'
         '400':
-          description: '`invalidOrganization`: not exactly one of `name`, `relatedParty` and `soleOwner`, something else, or not exactly one related party with role `contact`.'
+          description: '`invalidOrganization`: not exactly one of `name`, `relatedParty`, `soleOwner` and `contactMedium`, something else, not exactly one related party with role `contact`, or a contact medium that isn''t valid or is one too many.'
           content:
             application/json:
               schema:
@@ -2291,7 +2299,9 @@ paths:
             organization that belongs to none, or an unknown id; for `relatedParty`, not the
             Organization administrator, a Customer administrator or a System administrator, an
             organization that belongs to another, or an unknown id; for `soleOwner`, not the contact person or a Customer
-            administrator, an organization that belongs to another, or an unknown id.
+            administrator, an organization that belongs to another, or an unknown id; for
+            `contactMedium`, not its Organization administrator, an organization that belongs to
+            another, or an unknown id.
           content:
             application/json:
               schema:
@@ -3697,6 +3707,9 @@ components:
           type: string
         contactMedium:
           type: array
+          description: |
+            Several of each type are possible (0.80.0). Email addresses and mobile numbers have
+            the preferred one first.
           items:
             $ref: '#/components/schemas/ContactMedium'
         relatedParty:
@@ -3731,8 +3744,11 @@ components:
     Organization:
       type: object
       description: |
-        A TMF632 Organization. Its postal address is returned as a `postalAddress` contact
-        medium without `street2`; it is a shared GeographicAddress (rules 189-191, 0.26.0).
+        A TMF632 Organization. Its postal addresses are returned as `postalAddress` contact
+        media without `street2`; each is a shared GeographicAddress (rules 189-191, 0.26.0).
+        From 0.80.0 it can have several email addresses, mobile numbers and postal addresses, with
+        the preferred email address and mobile number first (ADR 0068). A new organization has at
+        most a postal address, from sign-up.
         An organization that belongs to another (0.31.0, ADR 0032) has an empty
         `organizationIdentification`, `isLegalEntity` false and `organizationParentRelationship`.
       required: [id, name, organizationIdentification, contactMedium, relatedParty]
@@ -6082,14 +6098,18 @@ components:
           maxLength: 200
         contactMedium:
           type: array
-          maxItems: 3
+          maxItems: 30
           description: |
-            At most one email address, one mobile number and one postal address. A postal
+            At most 10 email addresses, 10 mobile numbers and 10 postal addresses (0.80.0,
+            fsa-backend ADR 0068). The first email address and the first mobile number are the
+            preferred ones; messages are sent to the preferred email address. The same one
+            twice is stored once. A postal
             address needs `street1`, `postCode`, `city` and `country` (a country name or an
             ISO 3166-1 alpha-2 code), and has no `street2`. It is a shared GeographicAddress:
             an equal address that already exists, compared ignoring case and spaces, is reused
-            (rule 190). When an individual with the same email address or mobile number already
-            exists, that individual is put in the list unchanged, without the postal address.
+            (rule 190). When an individual with one of the email addresses or mobile numbers
+            already exists, that individual is put in the list unchanged, without the postal
+            addresses.
           items:
             $ref: '#/components/schemas/ContactMedium'
         relatedParty:
@@ -6128,7 +6148,8 @@ components:
       description: |
         Either a new name for an organization that belongs to another (0.33.0, ADR 0034), or from
         0.52.0 a new contact person for a legal organization (ADR 0052), or from 0.61.0 whether a
-        legal organization is a sole owner (ADR 0053). Nothing else.
+        legal organization is a sole owner (ADR 0053), or from 0.80.0 the contact media of a legal
+        organization (ADR 0068). Nothing else.
       minProperties: 1
       maxProperties: 1
       additionalProperties: false
@@ -6145,6 +6166,16 @@ components:
             $ref: '#/components/schemas/ContactPersonRef'
         soleOwner:
           type: boolean
+        contactMedium:
+          type: array
+          maxItems: 30
+          description: |
+            Replaces all email addresses, mobile numbers and postal addresses; at most 10 of each,
+            the preferred one first, as in `IndividualUpdate` (0.80.0). An empty array removes them
+            all. A postal address needs `street1`, `postCode`, `city` and `country`, and has no
+            `street2`.
+          items:
+            $ref: '#/components/schemas/ContactMedium'
 
     ContactPersonRef:
       type: object
@@ -6232,9 +6263,10 @@ components:
           maxLength: 200
         contactMedium:
           type: array
-          maxItems: 3
+          maxItems: 30
           description: |
-            Replaces the email address, mobile number and postal address; at most one of each.
+            Replaces all email addresses, mobile numbers and postal addresses; at most 10 of
+            each, the preferred one first, as in `IndividualCreate` (0.80.0).
             A postal address needs `street1`, `postCode`, `city` and `country`, and has no
             `street2`. Contacts only.
           items:
