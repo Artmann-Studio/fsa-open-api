@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.80.0
+  version: 0.82.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -68,6 +68,8 @@ info:
     From 0.80.0 an individual who is a contact, and an organization, can have several email
     addresses, mobile numbers and postal addresses; an organization's are changed by its
     Organization administrator (fsa-backend ADR 0068).
+    From 0.82.0 a person changes their own contact media, except the email address they sign in with,
+    and `GET /userAccount/{id}` includes their postal addresses (fsa-backend ADR 0070).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -2052,12 +2054,14 @@ paths:
     patch:
       tags: [Party]
       operationId: patchIndividual
-      summary: Correct one's own name, date of birth and country (UC-FSA-15), or change a contact (UC-FSA-13b)
+      summary: Correct one's own profile (UC-FSA-15), or change a contact (UC-FSA-13b)
       description: |
         **One's own individual** (the individual of the caller's user account) is the profile
         (UC-FSA-15, fsa-backend ADR 0021): `fullName`, `dateOfBirth` and `countryOfResidence`
         can be corrected, with the rules of sign-up; what isn't given stays. `contactMedium`
-        answers 400, since the email address and mobile number would need verifying again.
+        (0.82.0, ADR 0070) when given replaces all, as for a contact. The email address the caller
+        signs in with must be among them, or the answer is 400, and is always the preferred one.
+        The others aren't verified, sign nobody in and get no messages.
 
         **Any other individual** is a contact (UC-FSA-13b, ADR 0017). Only the party that created
         the individual as a contact (`POST /individual`) may: the caller's own individual, or an
@@ -6253,8 +6257,8 @@ components:
     IndividualUpdate:
       type: object
       description: |
-        At least one property. For one's own individual (UC-FSA-15): `fullName`, `dateOfBirth`
-        and `countryOfResidence`. For a contact (UC-FSA-13b): `fullName` and `contactMedium`.
+        At least one property. For one's own individual (UC-FSA-15): `fullName`, `dateOfBirth`,
+        `countryOfResidence` and `contactMedium` (0.82.0). For a contact (UC-FSA-13b): `fullName` and `contactMedium`.
       minProperties: 1
       properties:
         fullName:
@@ -6268,7 +6272,8 @@ components:
             Replaces all email addresses, mobile numbers and postal addresses; at most 10 of
             each, the preferred one first, as in `IndividualCreate` (0.80.0).
             A postal address needs `street1`, `postCode`, `city` and `country`, and has no
-            `street2`. Contacts only.
+            `street2`. For one's own individual it includes the email address the caller signs
+            in with.
           items:
             $ref: '#/components/schemas/ContactMedium'
         dateOfBirth:
