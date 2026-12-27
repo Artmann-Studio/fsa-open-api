@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.80.0
+  version: 0.81.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -68,6 +68,8 @@ info:
     From 0.80.0 an individual who is a contact, and an organization, can have several email
     addresses, mobile numbers and postal addresses; an organization's are changed by its
     Organization administrator (fsa-backend ADR 0068).
+    From 0.81.0 `/search` finds places, locations, activities, access requests and contacts among
+    what the caller already sees (fsa-backend ADR 0069).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -131,6 +133,8 @@ tags:
       TMF633, TMF634), with the content in the request and a synchronous answer.
   - name: Presence
     description: Who has access to a location and whether they are there (UC-FSA-19, ADR 0046).
+  - name: Search
+    description: Find what the caller already sees (fsa-backend ADR 0069). No use case yet, and no TM Forum Open API covers it.
 
 security:
   - bearerAuth: []
@@ -3122,6 +3126,59 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /search:
+    get:
+      tags: [Search]
+      operationId: search
+      summary: Find places, locations, activities, access requests and contacts
+      description: |
+        Only among what the caller already sees in the lists: `/geographicSite`,
+        `/geographicAddress`, `/work`, and the individuals and organizations in the contact lists of the
+        caller and of the organizations the caller belongs to. A Customer administrator, who can read
+        every party, still finds only those.
+
+        Every word of `q` must be somewhere in what is searched, ignoring case and accents:
+
+        - a place's name, description and own address, and a location's address;
+        - an activity's name and description;
+        - an access request's activity name and its visitor's name;
+        - an individual's or organization's name, never a contact medium or date of birth.
+
+        The results come by kind, in that order, and each kind in the order of its list. Audited,
+        without `q`. (0.81.0)
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: What to search for, with at least one letter or digit.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: What was found, possibly nothing.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SearchResult'
+        '400':
+          description: '`invalidSearch`: `q` is missing, has no letter or digit, or is too long.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotAuthenticated'
+        '403':
+          description: '`searchAccessDenied`: the user account is not active.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /individualImport:
     post:
       tags: [Import]
@@ -4286,6 +4343,38 @@ components:
         '@type':
           type: string
           enum: [Emergency]
+
+    SearchResult:
+      type: object
+      description: |
+        A reference to something found, with what a row in a list shows. Read the resource itself
+        from its own path (0.81.0).
+      required: [id, name, '@referredType', '@type']
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: The name; for a location its street, and for an access request its activity's name.
+        description:
+          type: string
+          description: |
+            A place's street and city, a location's postcode and city, an activity's description or
+            an access request's visitor. Left out when there is none.
+        workType:
+          type: string
+          enum: [activity, accessRequest]
+          description: Only for a `Work`.
+        state:
+          type: string
+          enum: [pending, acknowledged, rejected, cancelled]
+          description: Only for an access request.
+        '@referredType':
+          type: string
+          enum: [GeographicSite, GeographicAddress, Work, Individual, Organization]
+        '@type':
+          type: string
+          enum: [SearchResult]
 
     EmergencyLocation:
       type: object
