@@ -59,7 +59,7 @@ info:
     From 0.78.0 emergencies follow the activities at a location: `/emergencyLocation` says where the
     caller can declare or call an emergency, `/emergencyCall` is UC-FSA-32b, and emergencies have the
     names of the location and of who declared and ended them (fsa-backend ADR 0065).
-    From 0.79.0 an individual who is a contact has several email addresses, mobile numbers and
+    From 0.80.0 an individual who is a contact has several email addresses, mobile numbers and
     postal addresses, and from 0.80.0 an organization too, changed by its Organization
     administrator (fsa-backend ADR 0068).
     Data quality follows
@@ -3700,7 +3700,7 @@ components:
         contactMedium:
           type: array
           description: |
-            Several of each type are possible (0.79.0). Email addresses and mobile numbers have
+            Several of each type are possible (0.80.0). Email addresses and mobile numbers have
             the preferred one first.
           items:
             $ref: '#/components/schemas/ContactMedium'
@@ -6064,7 +6064,7 @@ components:
           type: array
           maxItems: 30
           description: |
-            At most 10 email addresses, 10 mobile numbers and 10 postal addresses (0.79.0,
+            At most 10 email addresses, 10 mobile numbers and 10 postal addresses (0.80.0,
             fsa-backend ADR 0068). The first email address and the first mobile number are the
             preferred ones; messages are sent to the preferred email address. The same one
             twice is stored once. A postal
@@ -6230,7 +6230,7 @@ components:
           maxItems: 30
           description: |
             Replaces all email addresses, mobile numbers and postal addresses; at most 10 of
-            each, the preferred one first, as in `IndividualCreate` (0.79.0).
+            each, the preferred one first, as in `IndividualCreate` (0.80.0).
             A postal address needs `street1`, `postCode`, `city` and `country`, and has no
             `street2`. Contacts only.
           items:
