@@ -2063,6 +2063,10 @@ paths:
         signs in with must be among them, or the answer is 400, and is always the preferred one.
         The others aren't verified, sign nobody in and get no messages.
 
+        For both, an email address that another individual has can't be added: 400 (0.82.0,
+        ADR 0070). `POST /individual` and `POST /individualImport` follow the same rule, unless the
+        address finds the individual, who then becomes the contact.
+
         **Any other individual** is a contact (UC-FSA-13b, ADR 0017). Only the party that created
         the individual as a contact (`POST /individual`) may: the caller's own individual, or an
         organization the caller administers. And only while the individual has no user account
