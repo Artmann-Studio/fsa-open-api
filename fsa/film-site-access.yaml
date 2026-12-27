@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.78.0
+  version: 0.79.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -59,6 +59,8 @@ info:
     From 0.78.0 emergencies follow the activities at a location: `/emergencyLocation` says where the
     caller can declare or call an emergency, `/emergencyCall` is UC-FSA-32b, and emergencies have the
     names of the location and of who declared and ended them (fsa-backend ADR 0065).
+    From 0.79.0 an individual who is a contact has several email addresses, mobile numbers and
+    postal addresses (fsa-backend ADR 0068).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
 
@@ -1984,8 +1986,8 @@ paths:
       operationId: createIndividual
       summary: Add a new individual as a contact (UC-FSA-13a, ADR 0017)
       description: |
-        Creates the individual, with a name and optionally an email address, a mobile number
-        and a postal address, and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
+        Creates the individual, with a name and optionally email addresses, mobile numbers
+        and postal addresses, and puts it in the caller's contact list, or, with `relatedParty` role `owner`, in that of
         an organization the caller administers. Contacts are internal: the caller then reads the
         individual from `/individual`. The individual gets no user account. Every attempt is
         audited.
@@ -2054,8 +2056,8 @@ paths:
         the individual as a contact (`POST /individual`) may: the caller's own individual, or an
         organization the caller administers. And only while the individual has no user account
         and is in no other party's contact list. Anyone else, or an unknown id, answers 403.
-        `fullName` when given replaces the name. `contactMedium` when given replaces the email
-        address, mobile number and postal address; one that isn't given is removed. The postal
+        `fullName` when given replaces the name. `contactMedium` when given replaces all email
+        addresses, mobile numbers and postal addresses; one that isn't given is removed. A postal
         address follows the rules of `POST /individual`: a shared GeographicAddress, reused when
         an equal one exists (rule 190). A replaced or removed address is unlinked from the
         individual, not deleted. `dateOfBirth` or `countryOfResidence` answers 400.
@@ -3689,6 +3691,9 @@ components:
           type: string
         contactMedium:
           type: array
+          description: |
+            Several of each type are possible (0.79.0). Email addresses and mobile numbers have
+            the preferred one first.
           items:
             $ref: '#/components/schemas/ContactMedium'
         relatedParty:
@@ -6046,14 +6051,18 @@ components:
           maxLength: 200
         contactMedium:
           type: array
-          maxItems: 3
+          maxItems: 30
           description: |
-            At most one email address, one mobile number and one postal address. A postal
+            At most 10 email addresses, 10 mobile numbers and 10 postal addresses (0.79.0,
+            fsa-backend ADR 0068). The first email address and the first mobile number are the
+            preferred ones; messages are sent to the preferred email address. The same one
+            twice is stored once. A postal
             address needs `street1`, `postCode`, `city` and `country` (a country name or an
             ISO 3166-1 alpha-2 code), and has no `street2`. It is a shared GeographicAddress:
             an equal address that already exists, compared ignoring case and spaces, is reused
-            (rule 190). When an individual with the same email address or mobile number already
-            exists, that individual is put in the list unchanged, without the postal address.
+            (rule 190). When an individual with one of the email addresses or mobile numbers
+            already exists, that individual is put in the list unchanged, without the postal
+            addresses.
           items:
             $ref: '#/components/schemas/ContactMedium'
         relatedParty:
@@ -6196,9 +6205,10 @@ components:
           maxLength: 200
         contactMedium:
           type: array
-          maxItems: 3
+          maxItems: 30
           description: |
-            Replaces the email address, mobile number and postal address; at most one of each.
+            Replaces all email addresses, mobile numbers and postal addresses; at most 10 of
+            each, the preferred one first, as in `IndividualCreate` (0.79.0).
             A postal address needs `street1`, `postCode`, `city` and `country`, and has no
             `street2`. Contacts only.
           items:
