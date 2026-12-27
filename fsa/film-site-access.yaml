@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.78.0
+  version: 0.79.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -61,6 +61,10 @@ info:
     names of the location and of who declared and ended them (fsa-backend ADR 0065).
     Data quality follows
     studio-data-quality ADR 0003 and design 0.2: FSA measures and returns counts.
+
+    From 0.79.0 presence is confirmed by a host or an approver (fsa-backend ADR 0066): `Presence` has
+    `status`, a visitor can be registered as left, and neither approved access, a phone's position nor
+    an access point's QR code is presence.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -920,7 +924,9 @@ paths:
         required. For someone who is only at the location the answer has no name, person, count or
         free-text description. With access there it has the location's name and `canEnd`, and for
         those who may end it also `initiatedBy`, `affectedIndividualCount` and the description
-        (0.78.0, ADR 0065). The position isn't stored or logged.
+        (0.78.0, ADR 0065). The position isn't stored or logged. From 0.79.0 access counts only when
+        the organization whose host declared the emergency gave it: at an address several
+        organizations share, the others' visitors see it only when they are there.
       security:
         - {}
         - bearerAuth: []
@@ -959,9 +965,9 @@ paths:
       description: |
         The person must be signed in, may grant access to the location, has access to it,
         and the device must be inside the location's area (BR-32.6). A location has at most
-        one active emergency. The person declaring is the signed-in user account. From 0.78.0
+        one active emergency, from 0.79.0 per organization at an address they share. The person declaring is the signed-in user account. From 0.78.0
         both rights come from the activities at the location (ADR 0065), and declaring answers the
-        pending emergency calls there.
+        organization's pending emergency calls there.
       requestBody:
         required: true
         content:
@@ -3015,18 +3021,18 @@ paths:
       operationId: listPresence
       summary: List location access and presence (UC-FSA-19)
       description: |
-        The approved access requests the caller sees on `/work` (the host, an activity
-        administrator of the organization, the approvers, and the visitor their own), with the
-        visitor's presence. Listed when the access is valid
-        today, while the visitor is on site, and when they left today (ADR 0046).
+        The visitors of the access requests the caller sees on `/work` (the host, an activity
+        administrator of the organization, the approvers, and the visitor their own), while the
+        access is approved or once they have arrived, and the visitors invited by email to the
+        activities the caller hosts, approves or manages. The latter have `activity` instead of
+        `accessRequest`, and an `id` that is the activity's and the visitor's joined by `:`.
 
-        From 0.73.0 (fsa-backend ADR 0060) also the visitors invited to the activities the caller
-        hosts, approves or manages, who have no access request: an entry with `activity` instead
-        of `accessRequest`, whose `id` is the activity's id and the visitor's id joined by `:`.
-        Such a visitor is *not arrived* until the activity's QR code is allowed by a scan,
-        *present* from then, and *left* when the activity's period ends.
+        Without `period`: those expected or present today, those whose presence is unknown and those
+        who left today. From 0.77.0 (fsa-backend ADR 0063) `period=all` lists everyone, also someone
+        never confirmed after their period, and someone deferred.
 
-        From 0.77.0 (fsa-backend ADR 0063) `period=all` also lists earlier and later days.
+        Changed in 0.79.0 (fsa-backend ADR 0066): approved access isn't presence, and nobody leaves
+        by the clock. See `status`.
       parameters:
         - name: period
           in: query
@@ -3057,21 +3063,21 @@ paths:
     post:
       tags: [Presence]
       operationId: registerPresence
-      summary: Register where the caller's phone is (ADR 0046)
+      summary: Register that a visitor has arrived or left
       description: |
-        Approved access counts as being on site from the start of its period (0.46.0). For each
-        of the caller's approved access requests whose period has started, a position outside the
-        area of all its places and locations registers departure, and one inside after leaving
-        registers arrival again. The position is never stored or logged. A
-        position more than 2 minutes old or less accurate than 100 m decides nothing. Answers
-        with the caller's own presence.
+        For the host or an approver (fsa-backend ADR 0060, 0066), with `eventType`:
 
-        **After scanning an access pass** (0.73.0, fsa-backend ADR 0060): with `accessRequest`
-        instead of `devicePosition`, the host or an approver registers that the visitor of the
-        approved access request has arrived, while its period covers now. Answers with that one
-        presence. The visitor themself, anyone else, an unknown id and a request that isn't
-        approved get 403 `activityAccessDenied`; outside the period 422 `accessNotValidNow`.
-        An access point's ALLOW and the activity's QR code register arrival themselves.
+        - `arrival`, the default, after scanning the access pass of `accessRequest`: approved, and its
+          period covers now. Someone already present is confirmed again.
+        - `departure` (0.79.0), for the visitor of `accessRequest`, or for `visitor` of `activity` when
+          let in by its QR code. Someone who already left isn't registered again. Also after the period,
+          and when the access has been revoked.
+
+        Answers with that one presence. The activity's QR code registers arrival when it is verified. An
+        access point's QR code registers nothing (0.79.0).
+
+        `devicePosition` is from apps from before 0.79.0. It decides nothing and isn't stored or
+        logged; the answer is the caller's own presence.
       requestBody:
         required: true
         content:
@@ -3080,7 +3086,7 @@ paths:
               $ref: '#/components/schemas/RegisterPresenceRequest'
       responses:
         '200':
-          description: The caller's own presence, possibly none.
+          description: The presence registered.
           content:
             application/json:
               schema:
@@ -3088,7 +3094,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/Presence'
         '400':
-          description: '`invalidPresence`: no device position, or one out of range.'
+          description: '`invalidPresence`: an unknown `eventType`, or neither an access request nor an activity and visitor.'
           content:
             application/json:
               schema:
@@ -3098,7 +3104,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: '`accessNotValidNow`: the scanned access request''s period doesn''t cover now.'
+          description: |
+            `accessNotValidNow`: for an arrival, the access request's period doesn't cover now.
+            `presenceStatusNotAllowed` (0.79.0): the visitor has never arrived, so they can't leave.
           content:
             application/json:
               schema:
@@ -4222,7 +4230,7 @@ components:
           enum: [active, ended]
         affectedIndividualCount:
           type: integer
-          description: The individuals with access to the location. They are counted, not listed.
+          description: The individuals with access to the location from the organization whose host declared it. They are counted, not listed.
         endedBy:
           $ref: '#/components/schemas/UserAccountRef'
         endedAtUtc:
@@ -4955,21 +4963,34 @@ components:
     Presence:
       type: object
       description: |
-        Information object Presence (24): whether the visitor of an approved access request is at
-        its places and locations. `id` is the access request's. Only times are kept, never a
-        position (ADR 0046). From 0.73.0 also a visitor invited to an activity, with `activity`
-        instead of `accessRequest` (ADR 0060).
-      required: [id, state, visitor, place, '@type']
+        Information object Presence (24): whether an individual is at the location of an access
+        request, or of an activity they were invited to. `id` is the access request's, or the
+        activity's and the visitor's joined by `:`. Never a position (fsa-backend ADR 0066).
+      required: [id, state, status, canRegisterDeparture, visitor, place, '@type']
       properties:
         id:
           type: string
-        state:
+        status:
           type: string
           description: |
-            Business terms *not arrived* (1262), before the period; *present* (1261), approved
-            access during the period unless the phone found the visitor outside; *left* (1263),
-            found outside or, without the phone, after the period; and *overstayed* (1264), the
-            phone still finds the visitor on site after the period.
+            0.79.0, fsa-backend ADR 0066.
+            - `expected`: expected at the location; presence isn't confirmed. Stays so after the period.
+            - `present`: a host or an approver has confirmed it.
+            - `left`: a host or an approver has registered it.
+            - `unknown`: was present when the period, or the activity, ended.
+            - `deferred`: unknown for 24 hours. A decision by the system, not a confirmed departure.
+
+            More values will come, so a client must handle one it doesn't know.
+          enum: [expected, present, left, unknown, deferred]
+        canRegisterDeparture:
+          type: boolean
+          description: Whether the caller may register now that the visitor has left (0.79.0).
+        state:
+          type: string
+          deprecated: true
+          description: |
+            For apps from before 0.79.0; use `status`. `expected` is `notArrived`, `unknown` is
+            `overstayed` and `deferred` is `left`.
           enum: [notArrived, present, left, overstayed]
         validFor:
           $ref: '#/components/schemas/TimePeriod'
@@ -4998,9 +5019,7 @@ components:
         lastSeenAt:
           type: string
           format: date-time
-          description: |
-            When the phone last reported a position inside the area, or a scan that allowed last
-            saw the visitor (0.73.0). Left out when neither has seen the visitor.
+          description: When a host or an approver last confirmed that the visitor is present.
         leftAt:
           type: string
           format: date-time
@@ -5010,13 +5029,30 @@ components:
 
     RegisterPresenceRequest:
       type: object
-      description: Either `devicePosition`, from the visitor's phone, or `accessRequest`, after the host or an approver scanned its access pass (0.73.0).
+      description: |
+        `accessRequest`, or for a departure `activity` and `visitor`. `devicePosition` is only from apps
+        from before 0.79.0.
       properties:
+        eventType:
+          type: string
+          description: 0.79.0.
+          enum: [arrival, departure]
+          default: arrival
         accessRequest:
           $ref: '#/components/schemas/WorkRef'
+        activity:
+          $ref: '#/components/schemas/WorkRef'
+        visitor:
+          type: object
+          description: With `activity`, the invited visitor (0.79.0).
+          required: [id]
+          properties:
+            id:
+              type: string
         devicePosition:
           type: object
-          description: The device's position from location services, WGS 84 degrees.
+          deprecated: true
+          description: The device's position from location services, WGS 84 degrees. Decides nothing.
           required: [latitude, longitude, horizontalAccuracyInMeters, measuredAtUtc]
           properties:
             latitude:
