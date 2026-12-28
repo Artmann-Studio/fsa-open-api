@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.82.0
+  version: 0.83.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -72,6 +72,8 @@ info:
     what the caller already sees (fsa-backend ADR 0069).
     From 0.82.0 a person changes their own contact media, except the email address they sign in with,
     and `GET /userAccount/{id}` includes their postal addresses (fsa-backend ADR 0070).
+    From 0.83.0 each contact medium has a `contactPurpose`, such as `work` or `billing`
+    (fsa-backend ADR 0071).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -3619,6 +3621,19 @@ components:
         mediumType:
           type: string
           enum: [email, mobile, postalAddress]
+        contactPurpose:
+          type: string
+          enum: [work, home, main, office, delivery, billing, other]
+          description: |
+            What the party uses it for (0.83.0, fsa-backend ADR 0071). An email address or mobile
+            number: `work`, `home` or `other`. A postal address: `main`, `office`, `delivery`,
+            `billing` or `other`, with at most one `main` per party. For an organization `main` is
+            its legal address, which the one given at sign-up always is. Another value is refused:
+            400.
+
+            Always in a response. Optional in a request: the stored purpose is then kept. For a new
+            email address or mobile number it becomes `home` for an individual and `work` for an
+            organization, and for a new postal address `main` when there is none, otherwise `other`.
         characteristic:
           $ref: '#/components/schemas/MediumCharacteristic'
 
