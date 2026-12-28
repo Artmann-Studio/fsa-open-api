@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.83.0
+  version: 0.83.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -3150,12 +3150,14 @@ paths:
         Every word of `q` must be somewhere in what is searched, ignoring case and accents:
 
         - a place's name, description and own address, and a location's address;
-        - an activity's name and description;
-        - an access request's activity name and its visitor's name;
+        - an activity's name and description, its places' names, its locations' street and city, and
+          the names of its host, visitors and approvers, but only those the caller sees on it;
+        - an access request's activity name, its places' names, its locations' street and city, and
+          its visitor's name;
         - an individual's or organization's name, never a contact medium or date of birth.
 
         The results come by kind, in that order, and each kind in the order of its list. Audited,
-        without `q`. (0.81.0)
+        without `q`. (0.81.0; an activity's and access request's places and people from 0.83.1)
       parameters:
         - name: q
           in: query
