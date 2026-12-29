@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.84.0
+  version: 0.84.1
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -1019,7 +1019,8 @@ paths:
       summary: End an active emergency (UC-FSA-32c)
       description: |
         For a host of the location in the organization whose host declared it, now or when it was
-        declared, and for whoever declared it (0.78.0, ADR 0065). No device position is needed.
+        declared, and for whoever declared it (0.78.0, ADR 0065). When a Facility administrator approved
+        the call, for every Facility administrator there (0.84.1, ADR 0073). No device position is needed.
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
