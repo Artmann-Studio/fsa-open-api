@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.83.1
+  version: 0.84.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -74,6 +74,9 @@ info:
     and `GET /userAccount/{id}` includes their postal addresses (fsa-backend ADR 0070).
     From 0.83.0 each contact medium has a `contactPurpose`, such as `work` or `billing`
     (fsa-backend ADR 0071).
+
+    From 0.84.0 someone without access can call an emergency where they are, and a call can be approved
+    from anywhere (fsa-backend ADR 0072).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -1052,7 +1055,26 @@ paths:
       summary: List where the caller can declare or call an emergency now
       description: |
         The places and locations the caller has valid access to now (0.78.0, fsa-backend ADR 0065).
+        With the device's position also the nearest location of an organization where they are without
+        access and someone can answer, with `isAtPosition` (0.84.0, ADR 0072). The position isn't stored.
         It guides the app: declaring and calling are decided again when they are done.
+      parameters:
+        - name: latitude
+          in: query
+          description: Needed together with `longitude`. WGS 84 degrees.
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: longitude
+          in: query
+          description: Needed together with `latitude`. WGS 84 degrees.
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
       responses:
         '200':
           description: By name, possibly none.
@@ -1062,6 +1084,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/EmergencyLocation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/NotAuthenticated'
 
@@ -1071,8 +1095,8 @@ paths:
       operationId: listEmergencyCalls
       summary: List the emergency calls that concern the caller (UC-FSA-32b)
       description: |
-        The pending calls the caller may decide, since they may grant access to the location, and the
-        caller's own calls of the last 24 hours with what was decided. Newest first.
+        The pending calls the caller may decide, as a host or an approver of an activity there, or as its
+        Facility administrator when there is no activity (0.84.0), and the caller's own calls of the last 24 hours with what was decided. Newest first.
       responses:
         '200':
           description: The calls, possibly none.
@@ -1089,9 +1113,12 @@ paths:
       operationId: callEmergency
       summary: Call an emergency at a location (UC-FSA-32b)
       description: |
-        Anyone signed in with valid access to the location whose device is inside its area. The
-        location's hosts are alerted by email. A host then declares an emergency (`POST /emergency`)
-        or declines the call. The call doesn't declare an emergency, and nobody outside Film Site
+        Anyone signed in with valid access to the location whose device is inside its area. From 0.84.0
+        (fsa-backend ADR 0072) also without access, at an organization's location where someone else can
+        answer: then at most once in 5 minutes. At an address several organizations have, each of them is
+        called, and the answer is the first call. The hosts and approvers of the activities there are
+        alerted by email, and without any activity the organization's Facility administrators. One of
+        them approves the call, which declares the emergency (`PATCH /emergencyCall/{id}`), or declines it. The call doesn't declare an emergency, and nobody outside Film Site
         Access, such as the emergency services, is contacted. 0.78.0, fsa-backend ADR 0065.
       requestBody:
         required: true
@@ -1119,7 +1146,8 @@ paths:
         '409':
           description: |
             `emergencyAlreadyActive`: an emergency is active there. `emergencyCallAlreadyPending`: the
-            caller called less than 5 minutes ago and no host has answered.
+            caller called less than 5 minutes ago and nobody has answered, or has no access and called less
+            than 5 minutes ago.
           content:
             application/json:
               schema:
@@ -1128,8 +1156,12 @@ paths:
   /emergencyCall/{id}:
     patch:
       tags: [Emergency]
-      operationId: declineEmergencyCall
-      summary: Decide not to declare an emergency after a call (UC-FSA-32b)
+      operationId: decideEmergencyCall
+      summary: Approve or decline an emergency call (UC-FSA-32b)
+      description: |
+        `declared` approves the call: an emergency is declared with its location and reason, by whoever
+        approves (0.84.0, fsa-backend ADR 0072). They needn't be at the location or have access to it.
+        `declined` declines it. A decision is final.
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -1140,7 +1172,7 @@ paths:
               $ref: '#/components/schemas/EmergencyCallUpdate'
       responses:
         '200':
-          description: Declined.
+          description: Decided. A call that is declared has its `emergency`.
           content:
             application/json:
               schema:
@@ -1150,13 +1182,17 @@ paths:
         '401':
           $ref: '#/components/responses/NotAuthenticated'
         '403':
-          description: '`emergencyCallDecisionDenied`, also for an unknown call.'
+          description: |
+            `emergencyCallDecisionDenied`, also for an unknown call. `ownEmergencyCall`: someone else must
+            approve one's own call.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: '`emergencyCallAlreadyDecided`.'
+          description: |
+            `emergencyCallAlreadyDecided`. When approving also `emergencyAlreadyActive`, and
+            `emergencyCallTooOld` for a call older than 24 hours.
           content:
             application/json:
               schema:
@@ -4403,7 +4439,9 @@ components:
 
     EmergencyLocation:
       type: object
-      description: Where the caller has valid access now, so can call an emergency, or declare one when `canDeclare`.
+      description: |
+        Where the caller has valid access now, or is without it (`isAtPosition`), so can call an emergency,
+        or declare one when `canDeclare`.
       required: [location, canDeclare, '@type']
       properties:
         location:
@@ -4416,6 +4454,11 @@ components:
         affectedIndividualCount:
           type: integer
           description: How many an emergency would apply to now. Only when `canDeclare`.
+        isAtPosition:
+          type: boolean
+          description: |
+            True where the caller has no access but their device is (0.84.0). Then without `geofence`, and
+            the location has a name only when the caller belongs to its organization.
         '@type':
           type: string
           enum: [EmergencyLocation]
@@ -4440,6 +4483,11 @@ components:
         canDecline:
           type: boolean
           description: Whether the caller of the API may decide about it now.
+        canApprove:
+          type: boolean
+          description: |
+            Whether the caller of the API may approve it now, which declares the emergency (0.84.0). Not
+            one's own call, or one older than 24 hours.
         calledBy:
           $ref: '#/components/schemas/UserAccountRef'
         emergency:
@@ -4468,7 +4516,7 @@ components:
       properties:
         status:
           type: string
-          enum: [declined]
+          enum: [declared, declined]
 
     UserAccountRef:
       type: object
