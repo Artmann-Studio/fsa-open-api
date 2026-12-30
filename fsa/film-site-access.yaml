@@ -4327,8 +4327,9 @@ components:
         address:
           type: string
           description: |
-            Street and city. Only instead of the name, in `EmergencyLocation` and `EmergencyCall`, for whoever
-            may call there but not know whose location it is, when it has an address (0.85.0, ADR 0074).
+            Street and city. Only instead of the name, in `EmergencyLocation`, `EmergencyCall` and
+            `EmergencyAtPosition`, for someone signed in who is there but may not know whose location it is,
+            when it has an address (0.85.0, ADR 0074).
         '@referredType':
           type: string
           enum: [GeographicSite, GeographicAddress]
@@ -4387,7 +4388,7 @@ components:
       type: object
       description: |
         An active emergency that concerns the caller (BR-32.7). For someone who is only at the location:
-        no name, person, count of people or description.
+        no name, person, count of people or description, and the address only when signed in (0.85.0).
       required: [id, location, reason, initiatedAtUtc, status]
       properties:
         id:
