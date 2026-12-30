@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.84.1
+  version: 0.85.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -981,7 +981,8 @@ paths:
         and the device must be inside the location's area (BR-32.6). A location has at most
         one active emergency, from 0.79.0 per organization at an address they share. The person declaring is the signed-in user account. From 0.78.0
         both rights come from the activities at the location (ADR 0065), and declaring answers the
-        organization's pending emergency calls there.
+        organization's pending emergency calls there. From 0.85.0 (ADR 0074) also a Facility
+        administrator of the organization whose location it is, without an activity or access.
       requestBody:
         required: true
         content:
@@ -1019,7 +1020,7 @@ paths:
       summary: End an active emergency (UC-FSA-32c)
       description: |
         For a host of the location in the organization whose host declared it, now or when it was
-        declared, and for whoever declared it (0.78.0, ADR 0065). When a Facility administrator approved
+        declared, and for whoever declared it (0.78.0, ADR 0065). When a Facility administrator declared it or approved
         the call, for every Facility administrator there (0.84.1, ADR 0073). No device position is needed.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -1057,7 +1058,9 @@ paths:
       description: |
         The places and locations the caller has valid access to now (0.78.0, fsa-backend ADR 0065).
         With the device's position also the nearest location of an organization where they are without
-        access and someone can answer, with `isAtPosition` (0.84.0, ADR 0072). The position isn't stored.
+        access and someone can answer, with `isAtPosition` (0.84.0, ADR 0072). From 0.85.0 (ADR 0074) their
+        own organization comes first: every location of it there where they may declare, and otherwise
+        the nearest one, with `canCall` false when nobody else can answer. The position isn't stored.
         It guides the app: declaring and calling are decided again when they are done.
       parameters:
         - name: latitude
@@ -1117,7 +1120,7 @@ paths:
         Anyone signed in with valid access to the location whose device is inside its area. From 0.84.0
         (fsa-backend ADR 0072) also without access, at an organization's location where someone else can
         answer: then at most once in 5 minutes. At an address several organizations have, each of them is
-        called, and the answer is the first call. The hosts and approvers of the activities there are
+        called, or only the caller's own when it is one of them (0.85.0, ADR 0074), and the answer is the first call. The hosts and approvers of the activities there are
         alerted by email, and without any activity the organization's Facility administrators. One of
         them approves the call, which declares the emergency (`PATCH /emergencyCall/{id}`), or declines it. The call doesn't declare an emergency, and nobody outside Film Site
         Access, such as the emergency services, is contacted. 0.78.0, fsa-backend ADR 0065.
@@ -4321,6 +4324,11 @@ components:
         name:
           type: string
           description: The place's name, or the address as street and city. Left out for those who only are at the location.
+        address:
+          type: string
+          description: |
+            Street and city. Only instead of the name, in `EmergencyLocation` and `EmergencyCall`, for whoever
+            may call there but not know whose location it is, when it has an address (0.85.0, ADR 0074).
         '@referredType':
           type: string
           enum: [GeographicSite, GeographicAddress]
@@ -4449,7 +4457,17 @@ components:
           $ref: '#/components/schemas/LocationRef'
         canDeclare:
           type: boolean
-          description: The caller is a host of the location, and may also change its area.
+          description: |
+            The caller may declare an emergency there, when their device is there: as a host, or from 0.85.0
+            as a Facility administrator of the organization whose location it is (ADR 0074).
+        canCall:
+          type: boolean
+          description: |
+            False at the caller's own organization's location when nobody else there can answer a call
+            (0.85.0, ADR 0074). Otherwise true.
+        canSetArea:
+          type: boolean
+          description: Whether the caller may change the location's area, as a host (0.85.0).
         geofence:
           $ref: '#/components/schemas/Geofence'
         affectedIndividualCount:
@@ -4459,7 +4477,8 @@ components:
           type: boolean
           description: |
             True where the caller has no access but their device is (0.84.0). Then without `geofence`, and
-            the location has a name only when the caller belongs to its organization.
+            the location has a name only when the caller belongs to its organization, otherwise its
+            address (0.85.0).
         '@type':
           type: string
           enum: [EmergencyLocation]
