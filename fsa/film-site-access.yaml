@@ -204,6 +204,10 @@ paths:
         signed up an organization, isn't replaced by an individual sign-up; the organization is
         signed up again instead (ADR 0022). One email address may replace a registration at
         most three times in 24 hours.
+
+        When an individual already has the email address, for example as someone's contact, the
+        person who signs up is that individual. From 0.86.0 the answer has only the name and contact
+        media that were entered, never those stored (fsa-backend ADR 0017).
       security:
         - {}
         - bearerAuth: []
