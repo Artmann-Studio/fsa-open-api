@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.87.0
+  version: 0.88.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -82,7 +82,8 @@ info:
     mobile numbers the caller entered, and the organizations both belong to (fsa-backend ADR 0075).
 
     From 0.87.0 an activity may name access points, and scanning an access point's QR code shows the
-    activities there, `GET /work?accessPoint.id=` (fsa-backend ADR 0076).
+    activities there, `GET /work?accessPoint.id=` (fsa-backend ADR 0076). From 0.88.0 someone with an
+    activity at an access point may read it.
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -1636,8 +1637,9 @@ paths:
       operationId: retrieveAccessPoint
       summary: Read one access point (fsa-backend ADR 0055)
       description: |
-        Also an archived one, with `status` `archived`, to those who see its place. Any other id
-        answers 403.
+        Also an archived one, with `status` `archived`, to those who see its place. From 0.88.0
+        (fsa-backend ADR 0076) also to those who see an activity or access request there, such as
+        an invited visitor; then `placeHistory` has only its place now. Any other id answers 403.
       responses:
         '200':
           description: The access point.
