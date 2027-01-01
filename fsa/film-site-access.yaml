@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Film Site Access API
-  version: 0.86.0
+  version: 0.87.0
   description: |
     The API that Film Site Access defines itself, where no TM Forum Open API covers the
     resource. It follows TM Forum conventions: camelCase names, `@type` on resources,
@@ -80,6 +80,9 @@ info:
 
     From 0.86.0 `/individual` answers with less of someone else: the name, the email addresses and
     mobile numbers the caller entered, and the organizations both belong to (fsa-backend ADR 0075).
+
+    From 0.87.0 an activity may name access points, and scanning an access point's QR code shows the
+    activities there, `GET /work?accessPoint.id=` (fsa-backend ADR 0076).
 
     The use cases are those in the Encyclopedia Galactica export of 2026-11-26.
 
@@ -1712,8 +1715,8 @@ paths:
       operationId: checkAccessThroughAccessPoint
       summary: Check access through an access point now (UC-FSA-26b)
       description: |
-        What scanning an access point's QR code asks (0.70.0, fsa-backend ADR 0057). The QR code holds
-        `fsa:access-point:<id>`. ALLOW or DENY for the signed-in person now, from their own approved
+        What scanning an access point's QR code asked until 0.87.0 (0.70.0, fsa-backend ADR 0057);
+        since then a scan shows the activities there, `GET /work?accessPoint.id=` (ADR 0076). ALLOW or DENY for the signed-in person now, from their own approved
         access requests whose period covers now; a check isn't stored and isn't presence. An
         access point gives access when an approved request names it, or names no access points and
         has its place; and it must be valid for the request now (ADR 0056). An unknown or malformed id answers DENY `noApprovedAccess`, like no access.
@@ -1780,7 +1783,19 @@ paths:
         `place.id` (0.71.0, fsa-backend ADR 0057) keeps those whose places include the place:
         what scanning a place's QR code (`fsa:place:<id>`, UC-FSA-26a) shows. A place's QR code
         gives no access. Sub-places aren't included; an unknown place gives an empty list.
+
+        `accessPoint.id` (0.87.0, fsa-backend ADR 0076) keeps those for the place the access point
+        belongs to now, whichever access points they name, and those that name it: what scanning
+        an access point's QR code (`fsa:access-point:<id>`, UC-FSA-26b) shows. It gives no access;
+        access is requested from the activity. An unknown access point gives an empty list, a
+        malformed id 400.
       parameters:
+        - name: accessPoint.id
+          in: query
+          required: false
+          description: Only work at this access point (0.87.0).
+          schema:
+            type: string
         - name: place.id
           in: query
           required: false
@@ -1829,6 +1844,10 @@ paths:
         makes them the named visitor. A visitor
         sees the activity, without the other visitors and the approvers.
 
+        **Access points** (0.87.0, fsa-backend ADR 0076): an activity may name access points in
+        `accessPoint`, each valid at one of its places during what is left of its period; otherwise
+        422 `unknownAccessPoint`. None means every access point at its places.
+
         **An access request** (`workType` `accessRequest`, ADR 0038, 0043) is made by a visitor
         the activity names, for themself, ahead of time or when they have arrived (0.43.0, ADR
         0044): part of one activity, `workRelationship` with `relationshipType` `isPartOf` and
@@ -1839,9 +1858,9 @@ paths:
         server, from the start of the activity's period, or now when it has started, to its end (or of today when it has none); a
         given one is 400. `place` names some of the activity's places and locations; left out,
         all of them. From 0.69.0 `accessPoint` may name the access points it gives access to
-        (fsa-backend ADR 0056): optional, and left out the request names none and gives access
-        to its places. Each one must be valid for the request: not ended, valid during part of
-        its period and at one of its places when it starts. An activity names none (400).
+        (fsa-backend ADR 0056): optional, and left out the request gets those its activity names
+        at its places (0.87.0, ADR 0076), or none, which gives access to its places. Each one must be valid for the request: not ended, valid during part of
+        its period and at one of its places when it starts; and named by the activity, when that names any.
         The state is `pending`; it can't be given. From 0.74.0 (fsa-backend ADR 0061) the
         request of the activity's host, when they are also one of its approvers, is approved at
         once and answers with `acknowledged`. Audited.
@@ -1880,8 +1899,9 @@ paths:
             and locations. `unknownVisitor`: no individual
             with a user account has that id. `unknownApprover`: an approver who can't be named
             (see `WorkCreate`). `unknownAccessPoint` (0.69.0): an access point that isn't an
-            active access point at one of the access request's places during its period, the
-            same for one that doesn't exist.
+            active access point at one of the places during the period, the same for one that
+            doesn't exist. From 0.87.0 also, for an access request, one its activity doesn't name,
+            or when none of those it names is valid at the request's places.
           content:
             application/json:
               schema:
@@ -1918,7 +1938,9 @@ paths:
       description: |
         Changes the name, the description, the places and the period. A property left out is
         kept. `place` replaces all places; an empty list removes them. An empty `description`
-        removes the description. The owner can't be changed. Who may: its host and an activity
+        removes the description. `accessPoint` (0.87.0, ADR 0076) replaces all access points; an empty
+        list means every one at its places. Left out, those at a place taken off go with it. One
+        the activity already names stays allowed after it has ended. The owner can't be changed. Who may: its host and an activity
         administrator who belongs to the owner organization (from 0.49.0, ADR 0050); from 0.50.0
         the organization's Administrator counts as activity administrator. Anyone else and an
         unknown id answer the same 403. The activity keeps its id. Audited.
@@ -1933,7 +1955,8 @@ paths:
         new period. An approval whose start moves to a time still ahead becomes `pending` again,
         and so, from 0.76.0, does one that had ended and gets a period that hasn't (ADR 0062).
         A request with none of its places left is `cancelled` (revoked), and so is the request of
-        a visitor taken off the activity. A new name is shown on
+        a visitor taken off the activity. From 0.87.0 a request loses the access points its activity
+        no longer names, and is `cancelled` when none is left; it never gets more (ADR 0076). A new name is shown on
         them without an email; every other change emails the visitor.
 
         **An access request** changes only its `state` (ADR 0039), given alone:
@@ -1985,6 +2008,7 @@ paths:
             `unknownPlace`: a place that isn't an active place of the owner's customer, or a
             location the owner doesn't have. `unknownApprover`: an approver who can't be named (see `WorkCreate`).
             `unknownHost` (from 0.50.0): a host who doesn't belong to the owner organization or has no user account.
+            `unknownAccessPoint` (0.87.0): as in `POST /work`.
           content:
             application/json:
               schema:
@@ -5341,7 +5365,7 @@ components:
     AccessPointRef:
       type: object
       description: |
-        An access point an access request gives access to (semantic relation 18, 0.69.0,
+        An access point an activity or access request names (semantic relation 18, 0.69.0,
         fsa-backend ADR 0056). An `EntityRef` to `/accessPoint`: AccessPoint has no TM Forum
         resource, and isn't a place (`docs/activity-assignment.md`).
       required: [id, '@referredType']
@@ -5399,8 +5423,8 @@ components:
         accessPoint:
           type: array
           description: |
-            For an access request, the access points it gives access to, with their names
-            (0.69.0, ADR 0056), ended ones included; empty when none. Left out for an activity.
+            The access points it names, with their names, ended ones included (0.69.0, ADR 0056);
+            empty means every access point at its places. For an activity from 0.87.0 (ADR 0076).
             An access request added before 0.69.0 names none.
           items:
             $ref: '#/components/schemas/AccessPointRef'
@@ -5478,8 +5502,8 @@ components:
         accessPoint:
           type: array
           description: |
-            For an access request only (0.69.0, ADR 0056), optional: access points valid for the
-            request at its places; left out, none. On an activity 400.
+            Optional (0.69.0, ADR 0056; for an activity 0.87.0, ADR 0076): access points valid at its
+            places. For an access request only those its activity names, and those when left out.
           items:
             $ref: '#/components/schemas/AccessPointRef'
         '@type':
@@ -5525,6 +5549,13 @@ components:
           description: Replaces all places. Empty removes them.
           items:
             $ref: '#/components/schemas/RelatedPlaceRef'
+        accessPoint:
+          type: array
+          description: |
+            For an activity: replaces all access points (0.87.0, ADR 0076). Empty means every access
+            point at its places. On an access request 400.
+          items:
+            $ref: '#/components/schemas/AccessPointRef'
 
     Customer:
       type: object
